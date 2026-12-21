@@ -1,0 +1,25 @@
+name: Build Windows client
+
+on:
+  push:
+    paths: ['client/**', '.github/workflows/build-client.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish single-file exe
+        run: dotnet publish client/CafeTime.Client/CafeTime.Client.csproj -c Release -o publish
+      - name: Add install scripts
+        shell: pwsh
+        run: |
+          Copy-Item client/install.ps1, client/uninstall.ps1, client/config.example.json publish/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CafeTimeClient
+          path: publish/

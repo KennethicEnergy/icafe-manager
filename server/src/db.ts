@@ -1,0 +1,148 @@
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from './config.js';
+
+export type Role = 'owner' | 'staff';
+
+export interface StaffRow {
+  id: number;
+  username: string;
+  password_hash: string;
+  role: Role;
+  created_at: number;
+}
+
+export interface CustomerRow {
+  id: number;
+  username: string;
+  pin_hash: string;
+  balance_ms: number;
+  banned: number;
+  failed_attempts: number;
+  locked_until: number;
+  created_at: number;
+  last_seen_at: number | null;
+}
+
+export interface Promo {
+  /** Paying at least this many pesos in one top-up... */
+  minPesos: number;
+  /** ...adds this many free minutes. Only the biggest promo that applies is used. */
+  bonusMinutes: number;
+}
+
+export interface Settings {
+  shopName: string;
+  ratePerHour: number;
+  promos: Promo[];
+  /** Restart the PC when a session ends, so the diskless image wipes it clean. */
+  rebootOnEnd: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  shopName: 'CafeTime',
+  ratePerHour: 15,
+  promos: [
+    { minPesos: 50, bonusMinutes: 10 },
+    { minPesos: 100, bonusMinutes: 30 },
+  ],
+  rebootOnEnd: true,
+};
+
+fs.mkdirSync(config.dataDir, { recursive: true });
+export const db = new Database(path.join(config.dataDir, 'cafetime.db'));
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS staff (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner', 'staff')),
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS staff_tokens (
+  token_hash TEXT PRIMARY KEY,
+  staff_id INTEGER NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  pin_hash TEXT NOT NULL,
+  balance_ms INTEGER NOT NULL DEFAULT 0,
+  banned INTEGER NOT NULL DEFAULT 0,
+  failed_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS pcs (
+  name TEXT PRIMARY KEY,
+  first_seen_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  pc_name TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  used_ms INTEGER NOT NULL DEFAULT 0,
+  end_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS sessions_customer ON sessions(customer_id, started_at);
+CREATE TABLE IF NOT EXISTS topups (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL,
+  pesos REAL NOT NULL DEFAULT 0,
+  added_ms INTEGER NOT NULL,
+  note TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS topups_created ON topups(created_at);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`);
+
+export function getSettings(): Settings {
+  const row = db.prepare(`SELECT value FROM settings WHERE key = 'main'`).get() as { value: string } | undefined;
+  if (!row) return { ...DEFAULT_SETTINGS };
+  return { ...DEFAULT_SETTINGS, ...(JSON.parse(row.value) as Partial<Settings>) };
+}
+
+export function saveSettings(settings: Settings): void {
+  db.prepare(`INSERT INTO settings (key, value) VALUES ('main', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(
+    JSON.stringify(settings),
+  );
+}
+
+/** Close sessions left open by a crash or restart. Time was already charged up to the last tick. */
+export function closeDanglingSessions(): number {
+  return db
+    .prepare(`UPDATE sessions SET ended_at = ?, end_reason = 'server_restart' WHERE ended_at IS NULL`)
+    .run(Date.now()).changes;
+}
+
+const BACKUPS_TO_KEEP = 14;
+
+export async function backupDatabase(): Promise<string> {
+  const dir = path.join(config.dataDir, 'backups');
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const file = path.join(dir, `cafetime-${stamp}.db`);
+  await db.backup(file);
+  const old = fs
+    .readdirSync(dir)
+    .filter((f) => f.startsWith('cafetime-') && f.endsWith('.db'))
+    .sort()
+    .reverse()
+    .slice(BACKUPS_TO_KEEP);
+  for (const f of old) fs.rmSync(path.join(dir, f));
+  return file;
+}

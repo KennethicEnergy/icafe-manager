@@ -1,0 +1,83 @@
+export type Role = 'owner' | 'staff';
+
+export interface Staff {
+  id: number;
+  username: string;
+  role: Role;
+}
+
+export interface Pc {
+  name: string;
+  online: boolean;
+  ip: string | null;
+  version: string | null;
+  maintenance: boolean;
+  lastSeenAt: number;
+  session: { customerId: number; username: string; startedAt: number; remainingSec: number } | null;
+}
+
+export interface Customer {
+  id: number;
+  username: string;
+  balanceSec: number;
+  banned: boolean;
+  createdAt: number;
+  lastSeenAt: number | null;
+  playing: boolean;
+}
+
+export interface CustomerDetail extends Customer {
+  sessions: { id: number; pcName: string; startedAt: number; endedAt: number | null; usedSec: number; endReason: string | null }[];
+  topups: { id: number; pesos: number; addedSec: number; note: string | null; createdAt: number; staff: string | null }[];
+}
+
+export interface Promo {
+  minPesos: number;
+  bonusMinutes: number;
+}
+
+export interface Settings {
+  shopName: string;
+  ratePerHour: number;
+  promos: Promo[];
+  rebootOnEnd: boolean;
+}
+
+export interface Summary {
+  today: { day: string; pesos: number; topups: number; sessions: number; hours: number };
+  days: { day: string; pesos: number; topups: number; sessions: number; hours: number }[];
+  recent: { id: number; pesos: number; addedSec: number; note: string | null; createdAt: number; customer: string; staff: string | null }[];
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+  const response = await fetch(path, {
+    method: options.method ?? 'GET',
+    headers: options.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    credentials: 'same-origin',
+  });
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!response.ok) {
+    if (response.status === 401 && path !== '/api/auth/login') window.dispatchEvent(new Event('cafetime:logout'));
+    throw new ApiError(data?.error ?? `Request failed (${response.status})`, response.status);
+  }
+  return data as T;
+}
+
+/** Same rule as the server: base minutes from the hourly rate, plus the biggest promo that applies. */
+export function quote(pesos: number, settings: Settings) {
+  const baseMinutes = Math.floor((pesos / settings.ratePerHour) * 60);
+  const promo = [...settings.promos].filter((p) => pesos >= p.minPesos).sort((a, b) => b.minPesos - a.minPesos)[0];
+  const bonusMinutes = promo ? promo.bonusMinutes : 0;
+  return { baseMinutes, bonusMinutes, totalMinutes: baseMinutes + bonusMinutes };
+}

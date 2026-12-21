@@ -1,0 +1,212 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { api, quote, type Promo, type Settings, type Staff } from '../api';
+import { Button, Card, ErrorText, Field } from '../components/ui';
+import { minutesLabel } from '../format';
+
+export function SettingsPage({ me, settings, onSaved }: { me: Staff; settings: Settings; onSaved: (s: Settings) => void }) {
+  return (
+    <div className="space-y-4">
+      {me.role === 'owner' ? <ShopSettings settings={settings} onSaved={onSaved} /> : <RateInfo settings={settings} />}
+      {me.role === 'owner' && <StaffList me={me} />}
+      <MyPassword me={me} />
+    </div>
+  );
+}
+
+function RateInfo({ settings }: { settings: Settings }) {
+  return (
+    <Card>
+      <h2 className="text-sm font-semibold">Rates</h2>
+      <p className="mt-1 text-sm text-zinc-600">₱{settings.ratePerHour} per hour. Only the owner can change rates and promos.</p>
+    </Card>
+  );
+}
+
+function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
+  const [shopName, setShopName] = useState(settings.shopName);
+  const [rate, setRate] = useState(String(settings.ratePerHour));
+  const [promos, setPromos] = useState<{ minPesos: string; bonusMinutes: string }[]>(
+    settings.promos.map((p) => ({ minPesos: String(p.minPesos), bonusMinutes: String(p.bonusMinutes) })),
+  );
+  const [rebootOnEnd, setRebootOnEnd] = useState(settings.rebootOnEnd);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaved(false);
+    const ratePerHour = Number(rate);
+    if (!(ratePerHour > 0)) return setError('Enter the price per hour.');
+    const parsed: Promo[] = promos.map((p) => ({ minPesos: Number(p.minPesos), bonusMinutes: Number(p.bonusMinutes) }));
+    if (parsed.some((p) => !(p.minPesos > 0) || !Number.isInteger(p.bonusMinutes) || p.bonusMinutes <= 0)) {
+      return setError('Each promo needs a peso amount and whole bonus minutes.');
+    }
+    try {
+      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd } }));
+      setError('');
+      setSaved(true);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const example = Number(rate) > 0 ? quote(50, { ...settings, ratePerHour: Number(rate), promos: promos.map((p) => ({ minPesos: Number(p.minPesos), bonusMinutes: Number(p.bonusMinutes) })) }) : null;
+
+  return (
+    <Card>
+      <form onSubmit={save} className="space-y-4">
+        <h2 className="text-sm font-semibold">Shop and rates</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Shop name (shown on the PCs)">
+            <input className="w-full" value={shopName} maxLength={40} onChange={(e) => setShopName(e.target.value)} />
+          </Field>
+          <Field label="Pesos per hour">
+            <input className="w-full" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} />
+          </Field>
+        </div>
+        {example && <p className="text-sm text-zinc-600">Example: ₱50 buys {minutesLabel(example.totalMinutes)}.</p>}
+
+        <div>
+          <p className="mb-2 text-xs font-medium text-zinc-600">Promos: paying at least ₱X adds free minutes (only the biggest promo that applies)</p>
+          <div className="space-y-2">
+            {promos.map((p, i) => (
+              <div key={i} className="flex items-center gap-2 whitespace-nowrap text-sm">
+                <span>₱</span>
+                <input
+                  className="w-16"
+                  inputMode="decimal"
+                  value={p.minPesos}
+                  onChange={(e) => setPromos(promos.map((x, j) => (j === i ? { ...x, minPesos: e.target.value } : x)))}
+                />
+                <span>or more →</span>
+                <input
+                  className="w-14"
+                  inputMode="numeric"
+                  value={p.bonusMinutes}
+                  onChange={(e) => setPromos(promos.map((x, j) => (j === i ? { ...x, bonusMinutes: e.target.value } : x)))}
+                />
+                <span>min free</span>
+                <button type="button" className="ml-auto text-zinc-400 hover:text-red-600" onClick={() => setPromos(promos.filter((_, j) => j !== i))} aria-label="Remove promo">
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+          <Button type="button" variant="ghost" className="mt-2" onClick={() => setPromos([...promos, { minPesos: '', bonusMinutes: '' }])}>
+            + Add promo
+          </Button>
+        </div>
+
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1" checked={rebootOnEnd} onChange={(e) => setRebootOnEnd(e.target.checked)} />
+          <span>
+            Restart the PC when a session ends
+            <span className="block text-xs text-zinc-500">On diskless PCs this wipes everything the last customer did.</span>
+          </span>
+        </label>
+
+        <ErrorText>{error}</ErrorText>
+        {saved && <p className="text-sm text-emerald-700">Saved. The PCs got the new rate.</p>}
+        <Button variant="primary">Save</Button>
+      </form>
+    </Card>
+  );
+}
+
+function StaffList({ me }: { me: Staff }) {
+  const [list, setList] = useState<(Staff & { createdAt: number })[]>([]);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState<'staff' | 'owner'>('staff');
+  const [error, setError] = useState('');
+
+  const load = () => api<(Staff & { createdAt: number })[]>('/api/staff').then(setList, (e) => setError(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) return setError('Username: 3 to 20 letters, numbers or _');
+    if (password.length < 8) return setError('Password: at least 8 characters.');
+    try {
+      await api('/api/staff', { method: 'POST', body: { username, password, role } });
+      setUsername('');
+      setPassword('');
+      setError('');
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  return (
+    <Card>
+      <h2 className="mb-3 text-sm font-semibold">Staff accounts</h2>
+      <ul className="mb-4 divide-y divide-zinc-100 text-sm">
+        {list.map((s) => (
+          <li key={s.id} className="flex items-center justify-between py-2">
+            <span>
+              {s.username} <span className="text-zinc-500">· {s.role}</span>
+            </span>
+            {s.id !== me.id && (
+              <button
+                className="text-red-600 hover:underline"
+                onClick={async () => {
+                  if (!window.confirm(`Remove ${s.username}? They can no longer log in.`)) return;
+                  await api(`/api/staff/${s.id}`, { method: 'DELETE' }).catch((err) => setError(err.message));
+                  load();
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={add} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <input placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
+        <input placeholder="Password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <select value={role} onChange={(e) => setRole(e.target.value as 'staff' | 'owner')}>
+          <option value="staff">Staff</option>
+          <option value="owner">Owner</option>
+        </select>
+        <Button>Add staff</Button>
+      </form>
+      <ErrorText>{error}</ErrorText>
+    </Card>
+  );
+}
+
+function MyPassword({ me }: { me: Staff }) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (password.length < 8) return setError('Password: at least 8 characters.');
+    try {
+      await api(`/api/staff/${me.id}/password`, { method: 'POST', body: { password } });
+      setDone(true);
+      setError('');
+      window.setTimeout(() => window.dispatchEvent(new Event('cafetime:logout')), 1500);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  return (
+    <Card>
+      <form onSubmit={save} className="space-y-3">
+        <h2 className="text-sm font-semibold">Change my password</h2>
+        <div className="flex gap-2">
+          <input className="min-w-0 flex-1" type="password" autoComplete="new-password" placeholder="New password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <Button>Save</Button>
+        </div>
+        {done && <p className="text-sm text-emerald-700">Password changed. Log in again with the new one.</p>}
+        <ErrorText>{error}</ErrorText>
+      </form>
+    </Card>
+  );
+}

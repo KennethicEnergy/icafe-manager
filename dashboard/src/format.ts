@@ -1,0 +1,42 @@
+export function duration(totalSec: number): string {
+  const sec = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function minutesLabel(minutes: number): string {
+  const sign = minutes < 0 ? '−' : '';
+  const abs = Math.abs(minutes);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  if (h === 0) return `${sign}${m} min`;
+  return m === 0 ? `${sign}${h} hr` : `${sign}${h} hr ${m} min`;
+}
+
+export function pesos(value: number): string {
+  return `₱${value.toLocaleString('en-PH', { maximumFractionDigits: 2 })}`;
+}
+
+export function dateTime(ms: number | null): string {
+  if (!ms) return '—';
+  return new Date(ms).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+export function timeAgo(ms: number): string {
+  const sec = Math.floor((Date.now() - ms) / 1000);
+  if (sec < 60) return 'just now';
+  if (sec < 3600) return `${Math.floor(sec / 60)} min ago`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)} hr ago`;
+  return `${Math.floor(sec / 86400)} days ago`;
+}
+
+export const END_REASONS: Record<string, string> = {
+  logout: 'Logged out',
+  time_up: 'Time up',
+  staff: 'Ended by staff',
+  offline: 'PC went offline',
+  banned: 'Banned',
+  server_restart: 'Server restarted',
+};

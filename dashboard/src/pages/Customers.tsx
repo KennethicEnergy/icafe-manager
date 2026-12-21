@@ -1,0 +1,277 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { api, quote, type Customer, type CustomerDetail, type Settings } from '../api';
+import { Badge, Button, Card, ErrorText, Field, Modal } from '../components/ui';
+import { dateTime, duration, END_REASONS, minutesLabel, pesos } from '../format';
+
+export function CustomersPage({ settings }: { settings: Settings }) {
+  const [q, setQ] = useState('');
+  const [list, setList] = useState<Customer[]>([]);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  const load = useCallback(() => {
+    api<Customer[]>(`/api/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`).then(setList, () => undefined);
+  }, [q]);
+
+  useEffect(() => {
+    const t = window.setTimeout(load, 200);
+    return () => window.clearTimeout(t);
+  }, [load]);
+
+  return (
+    <>
+      <div className="mb-3 flex gap-2">
+        <input className="min-w-0 flex-1" placeholder="Search username" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button variant="primary" onClick={() => setCreating(true)}>
+          New
+        </Button>
+      </div>
+      <Card className="divide-y divide-zinc-100 p-0">
+        {list.length === 0 && <p className="p-4 text-sm text-zinc-500">No customers found.</p>}
+        {list.map((c) => (
+          <button key={c.id} onClick={() => setOpenId(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-zinc-50">
+            <div className="min-w-0">
+              <p className="truncate font-medium">{c.username}</p>
+              <p className="text-xs text-zinc-500">Last seen {dateTime(c.lastSeenAt)}</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {c.banned && <Badge tone="red">Banned</Badge>}
+              {c.playing && <Badge tone="blue">Playing</Badge>}
+              <span className="font-mono text-sm">{duration(c.balanceSec)}</span>
+            </div>
+          </button>
+        ))}
+      </Card>
+      {openId !== null && <CustomerModal id={openId} settings={settings} onClose={() => setOpenId(null)} onChanged={load} />}
+      {creating && (
+        <NewCustomerModal
+          onClose={() => setCreating(false)}
+          onCreated={(c) => {
+            setCreating(false);
+            load();
+            setOpenId(c.id);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreated: (c: Customer) => void }) {
+  const [username, setUsername] = useState('');
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) return setError('Username: 3 to 20 letters, numbers or _');
+    if (!/^\d{4,6}$/.test(pin)) return setError('PIN: 4 to 6 digits');
+    try {
+      onCreated(await api<Customer>('/api/customers', { method: 'POST', body: { username, pin } }));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  return (
+    <Modal title="New customer" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <Field label="Username">
+          <input className="w-full" value={username} onChange={(e) => (setUsername(e.target.value), setError(''))} />
+        </Field>
+        <Field label="PIN (4–6 digits, the customer types it on the PC)">
+          <input className="w-full" inputMode="numeric" value={pin} onChange={(e) => (setPin(e.target.value.replace(/\D/g, '')), setError(''))} />
+        </Field>
+        <ErrorText>{error}</ErrorText>
+        <Button variant="primary" className="w-full">
+          Create
+        </Button>
+      </form>
+    </Modal>
+  );
+}
+
+const QUICK_PESOS = [15, 20, 30, 50, 100];
+
+function CustomerModal({ id, settings, onClose, onChanged }: { id: number; settings: Settings; onClose: () => void; onChanged: () => void }) {
+  const [c, setC] = useState<CustomerDetail | null>(null);
+  const [mode, setMode] = useState<'pesos' | 'minutes'>('pesos');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+
+  const load = useCallback(() => api<CustomerDetail>(`/api/customers/${id}`).then(setC, (e) => setError(e.message)), [id]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const value = Number(amount);
+  const preview =
+    mode === 'pesos' && value > 0
+      ? (() => {
+          const q = quote(value, settings);
+          return `${minutesLabel(q.totalMinutes)}${q.bonusMinutes ? ` (includes ${q.bonusMinutes} min promo)` : ''}`;
+        })()
+      : mode === 'minutes' && amount && Number.isInteger(value)
+        ? value < 0
+          ? `Removes ${minutesLabel(-value)}, no charge`
+          : `Adds ${minutesLabel(value)}, no charge`
+        : '';
+
+  const act = async (fn: () => Promise<unknown>, message: string) => {
+    setError('');
+    setDone('');
+    try {
+      await fn();
+      setDone(message);
+      await load();
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const topup = (e: FormEvent) => {
+    e.preventDefault();
+    if (!amount || !Number.isFinite(value) || value === 0) return setError(mode === 'pesos' ? 'Enter how much they paid.' : 'Enter minutes.');
+    if (mode === 'pesos' && value < 0) return setError('Pesos cannot be negative.');
+    if (mode === 'minutes' && !Number.isInteger(value)) return setError('Minutes must be a whole number.');
+    if (mode === 'pesos' && !window.confirm(`Load ${pesos(value)} for ${c?.username}? That is ${preview}.`)) return;
+    act(
+      () => api(`/api/customers/${id}/topup`, { method: 'POST', body: mode === 'pesos' ? { pesos: value, note } : { minutes: value, note } }),
+      'Time loaded',
+    ).then(() => (setAmount(''), setNote('')));
+  };
+
+  if (!c) {
+    return (
+      <Modal title="Customer" onClose={onClose}>
+        <ErrorText>{error}</ErrorText>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title={c.username} onClose={onClose}>
+      <div className="space-y-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs text-zinc-500">Time left</p>
+            <p className="font-mono text-2xl font-semibold">{duration(c.balanceSec)}</p>
+          </div>
+          <div className="flex gap-2">
+            {c.banned && <Badge tone="red">Banned</Badge>}
+            {c.playing && <Badge tone="blue">Playing now</Badge>}
+          </div>
+        </div>
+
+        <form onSubmit={topup} className="space-y-3 rounded-xl bg-zinc-50 p-3">
+          <div className="flex gap-1 rounded-lg bg-zinc-200 p-1 text-sm">
+            {(['pesos', 'minutes'] as const).map((m) => (
+              <button
+                type="button"
+                key={m}
+                onClick={() => (setMode(m), setAmount(''), setError(''))}
+                className={`flex-1 rounded-md py-1.5 font-medium ${mode === m ? 'bg-white shadow-sm' : 'text-zinc-600'}`}
+              >
+                {m === 'pesos' ? 'Paid (₱)' : 'Adjust minutes'}
+              </button>
+            ))}
+          </div>
+          {mode === 'pesos' && (
+            <div className="flex flex-wrap gap-2">
+              {QUICK_PESOS.map((p) => (
+                <Button type="button" key={p} onClick={() => (setAmount(String(p)), setError(''))} className={amount === String(p) ? 'ring-2 ring-zinc-900' : ''}>
+                  ₱{p}
+                </Button>
+              ))}
+            </div>
+          )}
+          <input
+            className="w-full"
+            inputMode={mode === 'pesos' ? 'decimal' : 'numeric'}
+            placeholder={mode === 'pesos' ? 'Amount paid in pesos' : 'Minutes (negative to remove)'}
+            value={amount}
+            onChange={(e) => (setAmount(e.target.value), setError(''))}
+          />
+          <input className="w-full" placeholder="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+          {preview && <p className="text-sm text-zinc-600">{preview}</p>}
+          <Button variant="primary" className="w-full">
+            {mode === 'pesos' ? 'Load time' : 'Apply'}
+          </Button>
+        </form>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="col-span-2 flex gap-2">
+            <input
+              className="min-w-0 flex-1"
+              inputMode="numeric"
+              placeholder="New PIN"
+              value={newPin}
+              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+            />
+            <Button
+              type="button"
+              onClick={() => {
+                if (!/^\d{4,6}$/.test(newPin)) return setError('PIN: 4 to 6 digits');
+                act(() => api(`/api/customers/${id}/pin`, { method: 'POST', body: { pin: newPin } }), 'PIN changed').then(() => setNewPin(''));
+              }}
+            >
+              Reset PIN
+            </Button>
+          </div>
+          <Button
+            type="button"
+            variant={c.banned ? 'secondary' : 'danger'}
+            className="col-span-2"
+            onClick={() => {
+              if (!c.banned && !window.confirm(`Ban ${c.username}? If they are playing, their session ends now.`)) return;
+              act(() => api(`/api/customers/${id}/ban`, { method: 'POST', body: { banned: !c.banned } }), c.banned ? 'Unbanned' : 'Banned');
+            }}
+          >
+            {c.banned ? 'Unban' : 'Ban'}
+          </Button>
+        </div>
+
+        {done && <p className="text-sm text-emerald-700">{done}.</p>}
+        <ErrorText>{error}</ErrorText>
+
+        <section>
+          <h3 className="mb-2 text-sm font-semibold">Recent top-ups</h3>
+          {c.topups.length === 0 && <p className="text-sm text-zinc-500">None yet.</p>}
+          <ul className="space-y-1 text-sm">
+            {c.topups.map((t) => (
+              <li key={t.id} className="flex justify-between gap-2">
+                <span className="text-zinc-600">
+                  {dateTime(t.createdAt)} · {t.staff ?? '—'}
+                  {t.note ? ` · ${t.note}` : ''}
+                </span>
+                <span className="shrink-0">
+                  {t.pesos > 0 ? `${pesos(t.pesos)} · ` : ''}
+                  {minutesLabel(Math.round(t.addedSec / 60))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section>
+          <h3 className="mb-2 text-sm font-semibold">Recent sessions</h3>
+          {c.sessions.length === 0 && <p className="text-sm text-zinc-500">None yet.</p>}
+          <ul className="space-y-1 text-sm">
+            {c.sessions.map((s) => (
+              <li key={s.id} className="flex justify-between gap-2">
+                <span className="text-zinc-600">
+                  {dateTime(s.startedAt)} · {s.pcName} · {s.endedAt ? END_REASONS[s.endReason ?? ''] ?? s.endReason : 'Playing'}
+                </span>
+                <span className="shrink-0 font-mono">{duration(s.usedSec)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </Modal>
+  );
+}

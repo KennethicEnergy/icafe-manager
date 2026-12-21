@@ -1,0 +1,7 @@
+{
+  "serverUrl": "ws://192.168.0.10:4000/ws/client",
+  "clientKey": "same value as CLIENT_KEY in the server's .env",
+  "pcName": "",
+  "killAppsOnLock": true,
+  "testMode": false
+}

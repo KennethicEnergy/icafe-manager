@@ -1,0 +1,82 @@
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+import websocket from '@fastify/websocket';
+import fastifyStatic from '@fastify/static';
+import fs from 'node:fs';
+import { config } from './config.js';
+import { backupDatabase, closeDanglingSessions, db } from './db.js';
+import { COOKIE, staffFromToken } from './auth.js';
+import { hashSecret } from './security.js';
+import { adminRoutes } from './routes/admin.js';
+import * as hub from './hub.js';
+
+function ensureOwner(): void {
+  const count = (db.prepare(`SELECT COUNT(*) AS n FROM staff`).get() as { n: number }).n;
+  if (count > 0) return;
+  if (!config.ownerUsername || config.ownerPassword.length < 8) {
+    throw new Error('No staff accounts yet. Set OWNER_USERNAME and OWNER_PASSWORD (8+ characters) in .env and start again.');
+  }
+  db.prepare(`INSERT INTO staff (username, password_hash, role, created_at) VALUES (?, ?, 'owner', ?)`).run(
+    config.ownerUsername,
+    hashSecret(config.ownerPassword),
+    Date.now(),
+  );
+  console.log(`[setup] Created owner account "${config.ownerUsername}". Change its password from the dashboard.`);
+}
+
+async function main(): Promise<void> {
+  ensureOwner();
+  const closed = closeDanglingSessions();
+  if (closed) console.log(`[startup] Closed ${closed} session(s) left open by the last shutdown.`);
+
+  const app = Fastify({ logger: { level: 'warn' }, trustProxy: true });
+  await app.register(cookie);
+  await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
+
+  app.register(async (scope) => {
+    scope.get('/ws/client', { websocket: true }, (socket, request) => {
+      hub.handleClientSocket(socket, request.ip);
+    });
+    scope.get('/ws/admin', { websocket: true }, (socket, request) => {
+      if (!staffFromToken(request.cookies[COOKIE])) {
+        socket.close(4401, 'login required');
+        return;
+      }
+      hub.addAdminSocket(socket);
+    });
+  });
+
+  await app.register(adminRoutes);
+  app.get('/api/health', async () => ({ ok: true, time: Date.now() }));
+
+  if (fs.existsSync(config.dashboardDir)) {
+    await app.register(fastifyStatic, { root: config.dashboardDir });
+    app.setNotFoundHandler((request, reply) => {
+      if (request.method === 'GET' && !request.url.startsWith('/api') && !request.url.startsWith('/ws')) {
+        return reply.sendFile('index.html');
+      }
+      reply.code(404).send({ error: 'Not found' });
+    });
+  } else {
+    console.warn(`[startup] Dashboard not built yet (${config.dashboardDir} missing). Run "npm run build" in the dashboard folder.`);
+  }
+
+  hub.startClock();
+
+  const runBackup = () =>
+    backupDatabase()
+      .then((file) => console.log(`[backup] Saved ${file}`))
+      .catch((err) => console.error('[backup] Failed:', err));
+  runBackup();
+  setInterval(runBackup, 24 * 3_600_000);
+
+  await app.listen({ host: '0.0.0.0', port: config.port });
+  console.log(`CafeTime server running on port ${config.port}`);
+  console.log(`  Dashboard:        http://<this-pc-ip>:${config.port}/`);
+  console.log(`  Client WebSocket: ws://<this-pc-ip>:${config.port}/ws/client`);
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});
