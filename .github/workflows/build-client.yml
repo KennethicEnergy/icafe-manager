@@ -18,7 +18,8 @@ jobs:
       - name: Add install scripts
         shell: pwsh
         run: |
-          Copy-Item client/install.ps1, client/uninstall.ps1, client/config.example.json publish/
+          Copy-Item client/install.ps1, client/install.cmd, client/uninstall.ps1 publish/
+          Copy-Item client/config.example.json publish/config.json
       - uses: actions/upload-artifact@v4
         with:
           name: CafeTimeClient

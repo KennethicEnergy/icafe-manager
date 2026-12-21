@@ -42,7 +42,9 @@ export function PcsPage({ pcs, me }: { pcs: Pc[]; me: Staff }) {
                   </p>
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-zinc-400">{p.online ? 'Waiting for a customer' : `Seen ${timeAgo(p.lastSeenAt)}`}</p>
+                <p className="mt-3 text-sm text-zinc-400">
+                  {!p.online ? `Seen ${timeAgo(p.lastSeenAt)}` : p.maintenance ? 'Unlocked for maintenance' : 'Waiting for a customer'}
+                </p>
               )}
             </Card>
           </button>

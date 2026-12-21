@@ -26,7 +26,7 @@ export function CustomersPage({ settings }: { settings: Settings }) {
           New
         </Button>
       </div>
-      <Card className="divide-y divide-zinc-100 p-0">
+      <Card flush className="divide-y divide-zinc-100">
         {list.length === 0 && <p className="p-4 text-sm text-zinc-500">No customers found.</p>}
         {list.map((c) => (
           <button key={c.id} onClick={() => setOpenId(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-zinc-50">

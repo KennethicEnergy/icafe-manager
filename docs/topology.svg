@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 416" role="img" aria-label="Shop network: Converge modem to Archer AX23 to the 16-port switch, which connects the server, the 10 gaming PCs and the counter PC" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13">
+  <style>
+    .bg { fill: #ffffff; }
+    .ink { fill: #18181b; }
+    .quiet { fill: #52525b; }
+    .edge { stroke: #a1a1aa; }
+    .box { fill: none; stroke: #a1a1aa; stroke-width: 1.25; }
+    .main { fill: #e0ecfb; stroke: #2f74d0; stroke-width: 2; }
+    .head { fill: #a1a1aa; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .ink { fill: #f0f6fc; }
+      .quiet { fill: #9198a1; }
+      .edge, .box { stroke: #6e7681; }
+      .head { fill: #6e7681; }
+      .main { fill: #12263f; stroke: #4493f8; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="head" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="760" height="416" rx="12"/>
+  <text class="ink" x="24" y="30" font-size="15" font-weight="600">Every gaming PC boots from one server through the switch</text>
+
+  <g class="edge" fill="none" stroke-width="1.25">
+    <path d="M380 96V126" marker-end="url(#arrow)"/>
+    <path d="M380 184V214" marker-end="url(#arrow)"/>
+    <path d="M380 272V318" marker-end="url(#arrow)"/>
+    <path d="M380 296H140V318" marker-end="url(#arrow)"/>
+    <path d="M380 296H620V318" marker-end="url(#arrow)"/>
+  </g>
+
+  <rect class="box" x="270" y="52" width="220" height="44" rx="8"/>
+  <text class="ink" x="380" y="79" text-anchor="middle" font-weight="600">Converge modem</text>
+
+  <rect class="box" x="250" y="128" width="260" height="56" rx="8"/>
+  <text class="ink" x="380" y="152" text-anchor="middle" font-weight="600">TP-Link Archer AX23</text>
+  <text class="quiet" x="380" y="170" text-anchor="middle" font-size="11.5">Router 192.168.0.1, DHCP off, staff Wi-Fi</text>
+
+  <rect class="box" x="250" y="216" width="260" height="56" rx="8"/>
+  <text class="ink" x="380" y="240" text-anchor="middle" font-weight="600">16-port gigabit switch</text>
+  <text class="quiet" x="380" y="258" text-anchor="middle" font-size="11.5">13 ports used, 3 spare</text>
+
+  <rect class="main" x="30" y="320" width="220" height="72" rx="8"/>
+  <text class="ink" x="140" y="344" text-anchor="middle" font-weight="600">Server 192.168.0.10</text>
+  <text class="ink" x="140" y="362" text-anchor="middle" font-size="11.5">CafeTime server and dashboard</text>
+  <text class="ink" x="140" y="378" text-anchor="middle" font-size="11.5">Diskless boot and game disk</text>
+
+  <rect class="box" x="270" y="320" width="220" height="72" rx="8"/>
+  <text class="ink" x="380" y="344" text-anchor="middle" font-weight="600">10 gaming PCs</text>
+  <text class="quiet" x="380" y="362" text-anchor="middle" font-size="11.5">192.168.0.101 to .110</text>
+  <text class="quiet" x="380" y="378" text-anchor="middle" font-size="11.5">Lock screen and time notch</text>
+
+  <rect class="box" x="510" y="320" width="220" height="72" rx="8"/>
+  <text class="ink" x="620" y="344" text-anchor="middle" font-weight="600">Counter PC or phone</text>
+  <text class="quiet" x="620" y="362" text-anchor="middle" font-size="11.5">192.168.0.20 or shop Wi-Fi</text>
+  <text class="quiet" x="620" y="378" text-anchor="middle" font-size="11.5">Dashboard in a browser</text>
+</svg>

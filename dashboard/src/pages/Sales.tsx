@@ -51,7 +51,7 @@ export function SalesPage() {
         </ul>
       </Card>
 
-      <Card className="p-0">
+      <Card flush>
         <h2 className="px-4 pt-4 text-sm font-semibold">Recent top-ups</h2>
         <ul className="divide-y divide-zinc-100 text-sm">
           {data.recent.map((t) => (

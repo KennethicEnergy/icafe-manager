@@ -18,8 +18,8 @@ export function Button({ variant = 'secondary', className = '', ...props }: Butt
   );
 }
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-xl bg-white p-4 ring-1 ring-zinc-200 ${className}`}>{children}</div>;
+export function Card({ children, className = '', flush = false }: { children: ReactNode; className?: string; flush?: boolean }) {
+  return <div className={`rounded-xl bg-white ring-1 ring-zinc-200 ${flush ? '' : 'p-4'} ${className}`}>{children}</div>;
 }
 
 const tones = {

@@ -1,16 +1,20 @@
 <#
   Installs the CafeTime client on a gaming PC (or on the diskless image in CCBoot super mode).
-  Run in PowerShell as Administrator, from the folder that has CafeTimeClient.exe:
+
+  Easiest: fill in config.json next to this script once, then double-click install.cmd on each PC.
+  Or run in PowerShell as Administrator, from the folder that has CafeTimeClient.exe:
 
     .\install.ps1 -ServerUrl ws://192.168.0.10:4000/ws/client -ClientKey "your-client-key" -LockDown
+
+  Without -ServerUrl and -ClientKey, the values come from config.json in the same folder.
 
   -LockDown also turns off Task Manager, Lock, Switch user and Sign out for every account on this PC.
   Undo everything with uninstall.ps1.
 #>
 #Requires -RunAsAdministrator
 param(
-    [Parameter(Mandatory = $true)] [string] $ServerUrl,
-    [Parameter(Mandatory = $true)] [string] $ClientKey,
+    [string] $ServerUrl,
+    [string] $ClientKey,
     [string] $Source = $PSScriptRoot,
     [string] $InstallDir = 'C:\CafeTime',
     [switch] $LockDown
@@ -19,6 +23,16 @@ $ErrorActionPreference = 'Stop'
 
 $exe = Join-Path $Source 'CafeTimeClient.exe'
 if (-not (Test-Path $exe)) { throw "CafeTimeClient.exe not found in $Source" }
+
+$sourceConfig = Join-Path $Source 'config.json'
+if ((-not $ServerUrl -or -not $ClientKey) -and (Test-Path $sourceConfig)) {
+    $fromFile = Get-Content $sourceConfig -Raw | ConvertFrom-Json
+    if (-not $ServerUrl) { $ServerUrl = $fromFile.serverUrl }
+    if (-not $ClientKey) { $ClientKey = $fromFile.clientKey }
+}
+if (-not $ServerUrl -or -not $ClientKey) {
+    throw 'Set serverUrl and clientKey in config.json next to this script, or pass -ServerUrl and -ClientKey.'
+}
 
 Write-Host "Installing to $InstallDir"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null

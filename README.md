@@ -10,6 +10,31 @@ Prepaid time and lock screens for a PC rental shop. Customers pay at the counter
 
 Full setup and how-to guide (network, diskless, daily use, troubleshooting): [CafeTime guide](https://claude.ai/artifact/7wCgKpYBosbmHaZ3ZFnn11).
 
+## Screenshots
+
+The staff dashboard, from a test shop with demo data. The Windows lock screen and notch will be added once the client is built on Windows.
+
+**Live PCs** (desktop): who is playing where, time left, and a call-staff alert
+
+![Live PCs](docs/screenshots/pcs.png)
+
+| Load time (phone) | Customers (phone) | Sales (phone) |
+| --- | --- | --- |
+| ![Load time](docs/screenshots/load-time.png) | ![Customers](docs/screenshots/customers.png) | ![Sales](docs/screenshots/sales.png) |
+
+## Network topology
+
+![Shop network topology](docs/topology.svg)
+
+| Device | IP address |
+| --- | --- |
+| Archer AX23 (gateway, DHCP off) | 192.168.0.1 |
+| Server (CafeTime + diskless boot) | 192.168.0.10 |
+| Counter PC | 192.168.0.20 |
+| PC01 to PC10 | 192.168.0.101 to 192.168.0.110 |
+
+The router plugs straight into the switch; the old Main PC no longer sits between them. The diskless software on the server hands out addresses, so the router's DHCP is off.
+
 ## Quick start (server PC, Windows)
 
 1. Install Node.js 20 or newer (LTS) from nodejs.org.
@@ -40,11 +65,29 @@ dotnet publish client/CafeTime.Client/CafeTime.Client.csproj -c Release -o publi
 
 Or push this repo to GitHub: the workflow in `.github/workflows/build-client.yml` builds `CafeTimeClient.exe` and attaches it to the run as a download.
 
-Install on a PC (as Administrator, from the folder with the exe and the scripts):
+The build output (or the GitHub Actions download) is one folder: `CafeTimeClient.exe`, `config.json`, `install.cmd`, `install.ps1` and `uninstall.ps1`.
 
-```
-powershell -ExecutionPolicy Bypass -File install.ps1 -ServerUrl ws://192.168.0.10:4000/ws/client -ClientKey "same as CLIENT_KEY" -LockDown
-```
+## Installing on all 10 PCs
+
+First, edit `config.json` in that folder once: set `serverUrl` to `ws://192.168.0.10:4000/ws/client` and `clientKey` to the `CLIENT_KEY` from the server's `.env`. Leave `pcName` empty so each PC uses its Windows computer name.
+
+**With diskless boot: install once.** All 10 PCs boot the same Windows image, so you install into the image and every PC gets it.
+
+1. Boot one PC in the diskless software's edit mode (CCBoot calls it super client).
+2. Copy the folder to it and double-click `install.cmd` (it asks for admin rights).
+3. Restart, check the lock screen, then save the image.
+4. Give each client its own computer name in the diskless software (PC01 to PC10). That name is what shows on the dashboard.
+
+**Before diskless (each PC has its own SSD): one double-click per PC.** Copy the folder to a USB drive or a shared folder on the server, then on each PC:
+
+1. Turn off Shadow Defender's shadow mode first, or the install is wiped on the next restart.
+2. Make sure the PC's computer name is unique (PC01 to PC10).
+3. Double-click `install.cmd`, then restart.
+4. Turn shadow mode back on.
+
+`install.cmd` copies the client to `C:\CafeTime`, writes its config, makes it start at every sign-in (and every minute after, in case it is closed), and turns off Task Manager, Lock, Switch user and Sign out. `uninstall.ps1` undoes all of it.
+
+You can also run the script directly: `powershell -ExecutionPolicy Bypass -File install.ps1 -ServerUrl ws://192.168.0.10:4000/ws/client -ClientKey "..." -LockDown`.
 
 To try it on your own PC first, put `config.json` next to the exe with `"testMode": true`. Test mode never restarts the PC, closes apps or hides the taskbar, and **Ctrl+Shift+F12** on the lock screen quits.
 
