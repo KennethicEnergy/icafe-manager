@@ -1,5 +1,4 @@
 import type { FastifyInstance } from 'fastify';
-import os from 'node:os';
 import { config } from '../config.js';
 import { db, getSettings, saveSettings, THEMES, transaction, type CustomerRow, type Settings } from '../db.js';
 import { registerCustomer } from '../customers.js';
@@ -284,16 +283,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     saveSettings(settings);
     hub.onSettingsChanged();
     return settings;
-  });
-
-  app.get('/api/signup-link', async (request, reply) => {
-    if (!requireStaff(request, reply)) return;
-    const lan = Object.values(os.networkInterfaces())
-      .flat()
-      .filter((a) => a && a.family === 'IPv4' && !a.internal)
-      .map((a) => a!.address);
-    const address = lan.find((a) => a.startsWith('192.168.')) ?? lan[0] ?? 'localhost';
-    return { url: `http://${address}:${config.port}/register` };
   });
 
   app.get('/api/screen-views', async (request, reply) => {

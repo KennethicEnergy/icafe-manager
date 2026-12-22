@@ -88,34 +88,35 @@ test('settings reach connected PCs', async () => {
   p.close();
 });
 
-test('phone sign-up: works, limits per phone, and can be closed', async () => {
-  const signUp = (username, pin = '1234', ip) =>
-    fetch(`${base}/api/public/register`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(ip ? { 'x-forwarded-for': ip } : {}) },
-      body: JSON.stringify({ username, pin }),
-    });
-  assert.equal((await signUp('ana')).status, 200);
-  assert.equal((await signUp('ANA')).status, 400);
-  assert.equal((await signUp('x')).status, 400);
-  assert.equal((await signUp('ana2', 'abcd')).status, 400);
-  for (let i = 0; i < 4; i++) assert.equal((await signUp(`many${i}`)).status, 200);
-  assert.equal((await signUp('many9')).status, 429);
-  assert.equal((await signUp('other', '1234', '10.0.0.9')).status, 200);
-  const list = (await call('/api/customers')).body;
-  assert.equal(list.find((c) => c.username === 'ana').balanceSec, 0);
+test('register on a rental PC: starts with no time, limited per PC, can be closed', async () => {
+  const p = await pc('T2');
+  const register = async (username, pin = '1234') => {
+    p.inbox.length = 0;
+    p.json({ type: 'register', username, pin });
+    await wait(150);
+    return p.last('registerOk') ? 'ok' : p.last('registerError').message;
+  };
+  assert.equal(await register('ana'), 'ok');
+  assert.match(await register('ANA'), /taken/);
+  assert.match(await register('x'), /Username/);
+  assert.match(await register('ana2', 'abcd'), /PIN/);
+  assert.equal((await call('/api/customers')).body.find((c) => c.username === 'ana').balanceSec, 0);
+  p.json({ type: 'login', username: 'ana', pin: '1234' });
+  await wait(150);
+  assert.match(p.last('loginError').message, /No time left/);
 
   await call('/api/settings', 'PUT', { allowRegistration: false });
-  assert.equal((await signUp('late', '1234', '10.0.0.8')).status, 403);
-  const p = await pc('T2');
-  p.json({ type: 'register', username: 'late', pin: '1234' });
-  await wait(100);
-  assert.match(p.last('registerError').message, /closed/);
+  assert.match(await register('late'), /closed/);
   await call('/api/settings', 'PUT', { allowRegistration: true });
-  p.json({ type: 'register', username: 'late', pin: '1234' });
-  await wait(150);
-  assert.equal(p.last('registerOk').username, 'late');
+  for (let i = 0; i < 4; i++) assert.equal(await register(`many${i}`), 'ok');
+  assert.match(await register('many9'), /Too many/);
   p.close();
+});
+
+test('nothing but the shop name and look is public', async () => {
+  assert.deepEqual(Object.keys((await call('/api/public/shop', 'GET', undefined, '')).body), ['shopName', 'theme', 'accent']);
+  assert.equal((await call('/api/public/register', 'POST', { username: 'wifi', pin: '1234' }, '')).status, 404);
+  assert.equal((await call('/api/customers', 'GET', undefined, '')).status, 401);
 });
 
 test('websites: site name only, only when on, gone after the session', async () => {
@@ -194,11 +195,4 @@ test('removed staff lose open dashboards; staff cannot change settings or read t
   const id = (await call('/api/staff')).body.find((s) => s.username === 'joy').id;
   await call(`/api/staff/${id}`, 'DELETE');
   assert.equal(await closed, 4401);
-});
-
-test('sign-up page and link are served', async (t) => {
-  assert.match((await call('/api/signup-link')).body.url, /^http:\/\/.+:4099\/register$/);
-  const page = await call('/register', 'GET', undefined, '');
-  if (page.status === 404) return t.skip('dashboard not built');
-  assert.match(page.text, /<div id="root">/);
 });

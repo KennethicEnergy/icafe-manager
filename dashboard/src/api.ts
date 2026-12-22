@@ -51,7 +51,7 @@ export interface Settings {
   liveView: boolean;
 }
 
-export type PublicShop = Omit<Settings, 'promos' | 'rebootOnEnd'>;
+export type PublicShop = Pick<Settings, 'shopName' | 'theme' | 'accent'>;
 
 export interface SiteVisit {
   site: string;

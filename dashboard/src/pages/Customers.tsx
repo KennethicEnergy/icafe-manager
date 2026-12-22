@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, quote, type Customer, type CustomerDetail, type Settings } from '../api';
-import { SignUpLink } from '../components/SignUpLink';
 import { Badge, Button, Card, ErrorText, Field, Modal } from '../components/ui';
 import { dateTime, duration, END_REASONS, minutesLabel, pesos } from '../format';
 
@@ -9,7 +8,6 @@ export function CustomersPage({ settings }: { settings: Settings }) {
   const [list, setList] = useState<Customer[]>([]);
   const [openId, setOpenId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
-  const [showLink, setShowLink] = useState(false);
 
   const load = useCallback(() => {
     api<Customer[]>(`/api/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`).then(setList, () => undefined);
@@ -24,7 +22,6 @@ export function CustomersPage({ settings }: { settings: Settings }) {
     <>
       <div className="mb-3 flex gap-2">
         <input className="min-w-0 flex-1" placeholder="Search username" value={q} onChange={(e) => setQ(e.target.value)} />
-        {settings.allowRegistration && <Button onClick={() => setShowLink(true)}>Sign-up QR</Button>}
         <Button variant="primary" onClick={() => setCreating(true)}>
           New
         </Button>
@@ -47,7 +44,6 @@ export function CustomersPage({ settings }: { settings: Settings }) {
         ))}
       </Card>
       {openId !== null && <CustomerModal id={openId} settings={settings} onClose={() => setOpenId(null)} onChanged={load} />}
-      {showLink && <SignUpLink shopName={settings.shopName} onClose={() => setShowLink(false)} />}
       {creating && (
         <NewCustomerModal
           onClose={() => setCreating(false)}

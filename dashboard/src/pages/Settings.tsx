@@ -118,7 +118,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
           </span>
         </label>
 
-        <Toggle label="Customers can sign up themselves" hint="On the lock screen and the phone sign-up page. Off: only staff make accounts." checked={allowRegistration} onChange={setAllowRegistration} />
+        <Toggle label="Customers can register on the rental PCs" hint="Adds &quot;Create an account&quot; to the lock screen. Off: only staff make accounts." checked={allowRegistration} onChange={setAllowRegistration} />
 
         <fieldset className="space-y-3">
           <legend className="mb-2 text-xs font-medium text-zinc-600">Theme (lock screen, notch and this dashboard)</legend>
@@ -156,7 +156,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
         </fieldset>
 
         <fieldset className="space-y-3">
-          <legend className="mb-2 text-xs font-medium text-zinc-600">Monitoring (customers are told on the lock screen and at sign-up)</legend>
+          <legend className="mb-2 text-xs font-medium text-zinc-600">Monitoring (customers are told on the lock screen)</legend>
           <Toggle label="Show which website is open" hint="The site name only, such as youtube.com. Cleared when the session ends." checked={webActivity} onChange={setWebActivity} />
           <Toggle label="Let staff view a PC's screen" hint="Only during a session. The customer sees a notice, nothing is recorded, and each view is logged here." checked={liveView} onChange={setLiveView} />
           {(webActivity || liveView) && <p className="text-xs text-zinc-600">Customers will read: "{monitoringNotice({ webActivity, liveView })}"</p>}

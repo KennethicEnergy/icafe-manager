@@ -3,7 +3,7 @@ import { hashSecret, PIN_RE, USERNAME_RE } from './security.js';
 
 export type RegisterResult = { ok: true; customer: CustomerRow } | { ok: false; error: string };
 
-/** The one place accounts are made: lock screen, phone sign-up page and dashboard all use it. */
+/** The one place accounts are made: the lock screen and the dashboard both use it. */
 export function registerCustomer(username: string, pin: string): RegisterResult {
   if (!USERNAME_RE.test(username)) return { ok: false, error: 'Username: 3 to 20 letters, numbers or _' };
   if (!PIN_RE.test(pin)) return { ok: false, error: 'PIN: 4 to 6 digits' };

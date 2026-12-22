@@ -46,7 +46,7 @@ export interface Settings {
   theme: Theme;
   /** #rrggbb, or empty for the theme's own color. */
   accent: string;
-  /** Let customers make their own account on the lock screen and the phone sign-up page. */
+  /** Let customers make their own account on a rental PC's lock screen. */
   allowRegistration: boolean;
   /** Show staff the site name (never the full address) open in the browser. Customers are told. */
   webActivity: boolean;
