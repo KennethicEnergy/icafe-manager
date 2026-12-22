@@ -102,6 +102,7 @@ try {
 
   admin.send(JSON.stringify({ type: 'unwatch' }));
   await until('viewing notice gone', () => ui('exists', 'ViewingText') === 'no');
+  await wait(1000); // pictures already on the way when we stopped
   const stopped = frames.length;
   await wait(3000);
   assert.equal(frames.length, stopped);

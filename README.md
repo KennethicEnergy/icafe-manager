@@ -4,7 +4,7 @@ Prepaid time and lock screens for a PC rental shop. Customers pay at the counter
 
 | Folder | What it is | Built with |
 | --- | --- | --- |
-| `server/` | Accounts, time, sessions, sales, and the API the dashboard and PCs talk to | Node.js 20+, TypeScript, Fastify, SQLite |
+| `server/` | Accounts, time, sessions, sales, and the API the dashboard and PCs talk to | Node.js 22.16+, TypeScript, Fastify, built-in SQLite |
 | `dashboard/` | Staff dashboard (works on a phone) | React, Vite, Tailwind CSS v4 |
 | `client/` | Lock screen and time notch for each gaming PC | C# / WPF on .NET 8 (Windows) |
 
@@ -12,7 +12,15 @@ Full setup and how-to guide (network, diskless, daily use, troubleshooting): [Ca
 
 ## Screenshots
 
-The staff dashboard, from a test shop with demo data. The Windows lock screen and notch will be added once the client is built on Windows.
+Demo data. The lock screens and notch are from the real client running on Windows.
+
+| Classic | Material | Liquid glass |
+| --- | --- | --- |
+| ![Classic lock screen](docs/screenshots/lock-classic.jpg) | ![Material lock screen](docs/screenshots/lock-material.jpg) | ![Liquid glass lock screen](docs/screenshots/lock-liquid-glass.jpg) |
+
+| Register on the rental PC | Notch while staff view the screen |
+| --- | --- |
+| ![Create an account](docs/screenshots/register.jpg) | ![Notch](docs/screenshots/notch.jpg) |
 
 **Live PCs** (desktop): who is playing where, time left, and a call-staff alert
 
@@ -37,7 +45,7 @@ The router plugs straight into the switch; the old Main PC no longer sits betwee
 
 ## Quick start (server PC, Windows)
 
-1. Install Node.js 20 or newer (LTS) from nodejs.org.
+1. Install the current Node.js LTS (22.16 or newer) from nodejs.org.
 2. Build the dashboard:
    ```
    cd dashboard
@@ -91,9 +99,32 @@ You can also run the script directly: `powershell -ExecutionPolicy Bypass -File 
 
 To try it on your own PC first, put `config.json` next to the exe with `"testMode": true`. Test mode never restarts the PC, closes apps or hides the taskbar, and **Ctrl+Shift+F12** on the lock screen quits.
 
+## Themes
+
+**Settings → Theme**: Classic, Liquid glass or Material, plus an optional shop color. It changes the lock screens, the notch and the dashboard as soon as you save.
+
+## Websites and live view
+
+Both are **off** until the owner turns them on under **Settings → Monitoring**.
+
+- **Websites**: the site name in the browser window in front (`youtube.com`), never the page, searches or typing. Kept in memory for the current session only. Reads Chrome, Edge, Firefox, Brave, Opera and Vivaldi.
+- **Live view**: about one picture per second of one PC, only during a session. Never recorded. The owner can see which staff member viewed which screen.
+
+Customers are always told: a line on the lock screen before they log in, and "Staff is viewing this screen" on the notch for as long as someone is watching. Keep those notices. Customers have a right to know, many are minors, and the Data Privacy Act (RA 10173) expects it.
+
+Games in exclusive fullscreen can show as a black picture. Borderless windowed mode works.
+
+## Updating from v1.0
+
+1. Copy the new files over the old folder. Keep `server/.env` and `server/data`.
+2. Run `npm install` and `npm run build` in `dashboard`, then in `server`.
+3. Run `install-service.ps1` again, then restart the server PC.
+4. Install the new client into the image (or on each PC). Old clients keep working, without themes or monitoring.
+
 ## Development
 
 - `server`: `npm run dev` (restarts on changes). `npm run sim-pc -- PC01` pretends to be a gaming PC: type `register juan 1234`, `login juan 1234`, `logout`, `call`.
+- `server`: `npm run build` then `npm test` runs the API tests. GitHub Actions also runs the real client on Windows (`client/tests/windows-e2e.mjs`).
 - `dashboard`: `npm run dev`, open http://localhost:5173 (API calls go to the server on :4000).
 
 ## How time is counted
@@ -106,11 +137,14 @@ The server is the only clock. While a customer is logged in it takes the elapsed
 | --- | --- |
 | `hello {pcName, key, version}` | First message; wrong key closes the connection |
 | `heartbeat` | Every 5 s |
+| `web {site}` | Site name in the browser in front, or null (only when turned on) |
+| binary message | One JPEG of the screen (only while staff are viewing) |
 | `register {username, pin}` / `login {username, pin}` / `logout` / `callStaff` | Customer actions |
 
 | From server | Meaning |
 | --- | --- |
-| `welcome {pcName, shopName, ratePerHour, session}` | After hello; `session` resumes after a reconnect |
+| `watch {on}` | Start or stop sending the screen; the notch shows the notice |
+| `welcome {pcName, session, ...settings}` | After hello, with the theme and monitoring settings; `session` resumes after a reconnect |
 | `loginOk` / `loginError` / `registerOk` / `registerError` | Answers |
 | `time {remainingSec}` | Every 5 s during a session, and after a top-up |
 | `lock {reason, reboot, message}` | Session ended (logout, time_up, staff, banned) |
