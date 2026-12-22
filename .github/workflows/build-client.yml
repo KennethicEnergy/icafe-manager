@@ -43,3 +43,16 @@ jobs:
         with:
           name: windows-test-screenshots
           path: e2e/
+      - name: Pictures
+        if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem e2e -Include *.png,*.jpg -Recurse | ForEach-Object {
+            $i=[Drawing.Image]::FromFile($_.FullName); $m=New-Object IO.MemoryStream
+            $c=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | ? MimeType -eq 'image/jpeg'
+            $q=New-Object Drawing.Imaging.EncoderParameters 1; $q.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), 85L
+            $i.Save($m,$c,$q); $b=[Convert]::ToBase64String($m.ToArray())
+            Write-Output "PIC>$($_.BaseName)"; for($n=0;$n -lt $b.Length;$n+=4000){ Write-Output ("PICDATA>"+$b.Substring($n,[Math]::Min(4000,$b.Length-$n))) }
+          }
+          Get-Content e2e/client.log | % { "CLOG>$_" }
