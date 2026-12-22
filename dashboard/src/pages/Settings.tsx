@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, quote, type Promo, type Settings, type Staff } from '../api';
+import { api, quote, type Promo, type ScreenView, type Settings, type Staff } from '../api';
+import { applyTheme, THEMES } from '../theme';
 import { Button, Card, ErrorText, Field } from '../components/ui';
-import { minutesLabel } from '../format';
+import { dateTime, minutesLabel, monitoringNotice } from '../format';
 
 export function SettingsPage({ me, settings, onSaved }: { me: Staff; settings: Settings; onSaved: (s: Settings) => void }) {
   return (
     <div className="space-y-4">
       {me.role === 'owner' ? <ShopSettings settings={settings} onSaved={onSaved} /> : <RateInfo settings={settings} />}
+      {me.role === 'owner' && settings.liveView && <ScreenViews />}
       {me.role === 'owner' && <StaffList me={me} />}
       <MyPassword me={me} />
     </div>
@@ -29,6 +31,17 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
     settings.promos.map((p) => ({ minPesos: String(p.minPesos), bonusMinutes: String(p.bonusMinutes) })),
   );
   const [rebootOnEnd, setRebootOnEnd] = useState(settings.rebootOnEnd);
+  const [theme, setTheme] = useState(settings.theme);
+  const [accent, setAccent] = useState(settings.accent);
+  const [allowRegistration, setAllowRegistration] = useState(settings.allowRegistration);
+  const [webActivity, setWebActivity] = useState(settings.webActivity);
+  const [liveView, setLiveView] = useState(settings.liveView);
+
+  // Preview the look right away; leaving without saving puts the saved one back.
+  useEffect(() => {
+    applyTheme(theme, accent);
+    return () => applyTheme(settings.theme, settings.accent);
+  }, [theme, accent, settings]);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
@@ -42,7 +55,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
       return setError('Each promo needs a peso amount and whole bonus minutes.');
     }
     try {
-      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd } }));
+      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd, theme, accent, allowRegistration, webActivity, liveView } }));
       setError('');
       setSaved(true);
     } catch (err) {
@@ -105,10 +118,89 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
           </span>
         </label>
 
+        <Toggle label="Customers can sign up themselves" hint="On the lock screen and the phone sign-up page. Off: only staff make accounts." checked={allowRegistration} onChange={setAllowRegistration} />
+
+        <fieldset className="space-y-3">
+          <legend className="mb-2 text-xs font-medium text-zinc-600">Theme (lock screen, notch and this dashboard)</legend>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {THEMES.map((t) => (
+              <button
+                type="button"
+                key={t.id}
+                aria-pressed={theme === t.id}
+                onClick={() => (setTheme(t.id), setAccent(''))}
+                className={`ct-inset rounded-xl p-3 text-left text-sm ${theme === t.id ? 'outline-2 outline-[var(--accent)]' : ''}`}
+              >
+                <span className="mb-2 block h-4 w-4 rounded-full" style={{ background: t.accent }} />
+                <span className="block font-medium">{t.name}</span>
+                <span className="block text-xs text-zinc-600">{t.hint}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="color"
+                className="h-9 w-12 cursor-pointer"
+                value={accent || THEMES.find((t) => t.id === theme)!.accent}
+                onChange={(e) => setAccent(e.target.value)}
+              />
+              Shop color
+            </label>
+            {accent && (
+              <Button type="button" variant="ghost" onClick={() => setAccent('')}>
+                Use the theme's color
+              </Button>
+            )}
+          </div>
+        </fieldset>
+
+        <fieldset className="space-y-3">
+          <legend className="mb-2 text-xs font-medium text-zinc-600">Monitoring (customers are told on the lock screen and at sign-up)</legend>
+          <Toggle label="Show which website is open" hint="The site name only, such as youtube.com. Cleared when the session ends." checked={webActivity} onChange={setWebActivity} />
+          <Toggle label="Let staff view a PC's screen" hint="Only during a session. The customer sees a notice, nothing is recorded, and each view is logged here." checked={liveView} onChange={setLiveView} />
+          {(webActivity || liveView) && <p className="text-xs text-zinc-600">Customers will read: "{monitoringNotice({ webActivity, liveView })}"</p>}
+        </fieldset>
+
         <ErrorText>{error}</ErrorText>
-        {saved && <p className="text-sm text-emerald-700">Saved. The PCs got the new rate.</p>}
+        {saved && <p className="text-sm text-emerald-700">Saved. The PCs are updated.</p>}
         <Button variant="primary">Save</Button>
       </form>
+    </Card>
+  );
+}
+
+function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-3 text-sm">
+      <input type="checkbox" className="mt-1" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        {label}
+        <span className="block text-xs text-zinc-600">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
+function ScreenViews() {
+  const [views, setViews] = useState<ScreenView[]>([]);
+  useEffect(() => {
+    api<ScreenView[]>('/api/screen-views').then(setViews, () => undefined);
+  }, []);
+  return (
+    <Card>
+      <h2 className="mb-2 text-sm font-semibold">Who viewed which screen</h2>
+      {views.length === 0 && <p className="text-sm text-zinc-600">No views yet.</p>}
+      <ul className="max-h-60 space-y-1 overflow-y-auto text-sm">
+        {views.map((v) => (
+          <li key={v.id} className="flex justify-between gap-3">
+            <span className="min-w-0 truncate">
+              <strong className="font-medium">{v.staff}</strong> viewed {v.pcName} ({v.customer})
+            </span>
+            <span className="shrink-0 text-zinc-600">{v.endedAt ? dateTime(v.startedAt) : 'Now'}</span>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

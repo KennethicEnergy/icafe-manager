@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, quote, type Customer, type CustomerDetail, type Settings } from '../api';
+import { SignUpLink } from '../components/SignUpLink';
 import { Badge, Button, Card, ErrorText, Field, Modal } from '../components/ui';
 import { dateTime, duration, END_REASONS, minutesLabel, pesos } from '../format';
 
@@ -8,6 +9,7 @@ export function CustomersPage({ settings }: { settings: Settings }) {
   const [list, setList] = useState<Customer[]>([]);
   const [openId, setOpenId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
+  const [showLink, setShowLink] = useState(false);
 
   const load = useCallback(() => {
     api<Customer[]>(`/api/customers${q ? `?q=${encodeURIComponent(q)}` : ''}`).then(setList, () => undefined);
@@ -22,6 +24,7 @@ export function CustomersPage({ settings }: { settings: Settings }) {
     <>
       <div className="mb-3 flex gap-2">
         <input className="min-w-0 flex-1" placeholder="Search username" value={q} onChange={(e) => setQ(e.target.value)} />
+        {settings.allowRegistration && <Button onClick={() => setShowLink(true)}>Sign-up QR</Button>}
         <Button variant="primary" onClick={() => setCreating(true)}>
           New
         </Button>
@@ -29,13 +32,14 @@ export function CustomersPage({ settings }: { settings: Settings }) {
       <Card flush className="divide-y divide-zinc-100">
         {list.length === 0 && <p className="p-4 text-sm text-zinc-500">No customers found.</p>}
         {list.map((c) => (
-          <button key={c.id} onClick={() => setOpenId(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-zinc-50">
+          <button key={c.id} onClick={() => setOpenId(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left ct-hover">
             <div className="min-w-0">
               <p className="truncate font-medium">{c.username}</p>
-              <p className="text-xs text-zinc-500">Last seen {dateTime(c.lastSeenAt)}</p>
+              <p className="text-xs text-zinc-500">{c.lastSeenAt ? `Last seen ${dateTime(c.lastSeenAt)}` : `Registered ${dateTime(c.createdAt)}`}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {c.banned && <Badge tone="red">Banned</Badge>}
+              {!c.playing && !c.lastSeenAt && Date.now() - c.createdAt < 3_600_000 && <Badge tone="green">New</Badge>}
               {c.playing && <Badge tone="blue">Playing</Badge>}
               <span className="font-mono text-sm">{duration(c.balanceSec)}</span>
             </div>
@@ -43,6 +47,7 @@ export function CustomersPage({ settings }: { settings: Settings }) {
         ))}
       </Card>
       {openId !== null && <CustomerModal id={openId} settings={settings} onClose={() => setOpenId(null)} onChanged={load} />}
+      {showLink && <SignUpLink shopName={settings.shopName} onClose={() => setShowLink(false)} />}
       {creating && (
         <NewCustomerModal
           onClose={() => setCreating(false)}
@@ -167,7 +172,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
           </div>
         </div>
 
-        <form onSubmit={topup} className="space-y-3 rounded-xl bg-zinc-50 p-3">
+        <form onSubmit={topup} className="space-y-3 rounded-xl ct-inset p-3">
           <div className="flex gap-1 rounded-lg bg-zinc-200 p-1 text-sm">
             {(['pesos', 'minutes'] as const).map((m) => (
               <button

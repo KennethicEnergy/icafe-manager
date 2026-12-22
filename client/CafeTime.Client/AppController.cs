@@ -31,7 +31,11 @@ internal sealed class AppController : IDisposable
     private readonly NotchWindow _notch = new();
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromSeconds(1) };
 
+    private readonly ScreenCapture _screen;
+    private readonly WebActivity _web;
+
     private ClientState _state = ClientState.Locked;
+    private bool _webActivityOn;
     private DateTime _endsAtUtc;
     private bool _warned5;
     private bool _warned1;
@@ -45,6 +49,9 @@ internal sealed class AppController : IDisposable
         _pcName = config.PcName;
         _connection = new ServerConnection(config);
         _lock = new LockWindow(config.TestMode);
+
+        _screen = new ScreenCapture(_connection.SendFrameAsync);
+        _web = new WebActivity(site => _connection.Send(new { type = "web", site }));
 
         _connection.ConnectionChanged += OnConnectionChanged;
         _connection.MessageReceived += OnMessage;
@@ -73,6 +80,7 @@ internal sealed class AppController : IDisposable
     {
         var wasSession = _state == ClientState.Session;
         _state = ClientState.Locked;
+        StopMonitoring();
         _notch.Hide();
         _keyboard.Enabled = !_config.TestMode;
         if (!_config.TestMode) Taskbar.SetVisible(false);
@@ -105,15 +113,50 @@ internal sealed class AppController : IDisposable
         _lock.Hide();
         _notch.ShowSession(username, _pcName);
         _notch.UpdateRemaining(_endsAtUtc - DateTime.UtcNow);
+        if (_webActivityOn) _web.Start();
     }
 
     private void EnterMaintenance()
     {
         _state = ClientState.Maintenance;
+        StopMonitoring();
         _keyboard.Enabled = false;
         Taskbar.SetVisible(true);
         _lock.Hide();
         _notch.ShowMaintenance(_pcName);
+    }
+
+    private void ApplyShopSettings(JsonElement msg)
+    {
+        Theme.Apply(Str(msg, "theme"), Str(msg, "accent"));
+        _lock.SetShopInfo(Str(msg, "shopName") ?? "CafeTime", _pcName, Num(msg, "ratePerHour"));
+        // A v1.0 server does not send this; sign-up was always on there.
+        _lock.SetRegistration(!msg.TryGetProperty("allowRegistration", out _) || Bool(msg, "allowRegistration"));
+        _webActivityOn = Bool(msg, "webActivity");
+        _lock.SetMonitoringNotice(_webActivityOn, Bool(msg, "liveView"));
+        if (_webActivityOn && _state == ClientState.Session) _web.Start();
+        else _web.Stop();
+    }
+
+    /// <summary>The notice goes up before the first picture is taken and comes down after the last.</summary>
+    private void SetViewing(bool on)
+    {
+        if (on && _state == ClientState.Session)
+        {
+            _notch.SetViewing(true);
+            _screen.Start();
+        }
+        else
+        {
+            _screen.Stop();
+            _notch.SetViewing(false);
+        }
+    }
+
+    private void StopMonitoring()
+    {
+        _web.Stop();
+        SetViewing(false);
     }
 
     private void SetRemaining(int remainingSec) => _endsAtUtc = DateTime.UtcNow.AddSeconds(Math.Max(0, remainingSec));
@@ -122,7 +165,11 @@ internal sealed class AppController : IDisposable
     // Server messages
     // -----------------------------------------------------------------------
 
-    private void OnConnectionChanged(bool connected) => _lock.SetConnected(connected);
+    private void OnConnectionChanged(bool connected)
+    {
+        _lock.SetConnected(connected);
+        if (!connected) StopMonitoring(); // the welcome message turns site names back on
+    }
 
     private void OnMessage(string type, JsonElement msg)
     {
@@ -130,7 +177,7 @@ internal sealed class AppController : IDisposable
         {
             case "welcome":
                 _pcName = Str(msg, "pcName") ?? _pcName;
-                _lock.SetShopInfo(Str(msg, "shopName") ?? "CafeTime", _pcName, Num(msg, "ratePerHour"));
+                ApplyShopSettings(msg);
                 if (msg.TryGetProperty("session", out var session) && session.ValueKind == JsonValueKind.Object)
                 {
                     if (_state == ClientState.Session) SetRemaining(Int(session, "remainingSec"));
@@ -143,7 +190,11 @@ internal sealed class AppController : IDisposable
                 break;
 
             case "settings":
-                _lock.SetShopInfo(Str(msg, "shopName") ?? "CafeTime", _pcName, Num(msg, "ratePerHour"));
+                ApplyShopSettings(msg);
+                break;
+
+            case "watch":
+                SetViewing(Bool(msg, "on"));
                 break;
 
             case "loginOk":
@@ -285,6 +336,7 @@ internal sealed class AppController : IDisposable
     public void Dispose()
     {
         _ticker.Stop();
+        StopMonitoring();
         _connection.Dispose();
         _keyboard.Dispose();
     }

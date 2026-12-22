@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
+import os from 'node:os';
 import { config } from '../config.js';
-import { db, getSettings, saveSettings, type CustomerRow, type Settings } from '../db.js';
+import { db, getSettings, saveSettings, THEMES, type CustomerRow, type Settings } from '../db.js';
+import { registerCustomer } from '../customers.js';
 import { COOKIE, createStaffToken, findStaffByUsername, requireStaff, revokeStaffToken } from '../auth.js';
 import { hashSecret, verifySecret, USERNAME_RE, PIN_RE } from '../security.js';
 import { quote } from '../pricing.js';
@@ -91,6 +93,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
+  // Sites opened in the current session only. Kept in memory and gone when the session ends.
+  app.get<{ Params: { name: string } }>('/api/pcs/:name/sites', async (request, reply) => {
+    if (!requireStaff(request, reply)) return;
+    return hub.sitesFor(request.params.name);
+  });
+
   app.delete<{ Params: { name: string } }>('/api/pcs/:name', async (request, reply) => {
     if (!requireStaff(request, reply, 'owner')) return;
     const error = hub.forgetPc(request.params.name);
@@ -104,8 +112,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const q = (request.query.q ?? '').trim();
     const rows = (
       q
-        ? db.prepare(`SELECT * FROM customers WHERE username LIKE ? ORDER BY last_seen_at DESC NULLS LAST LIMIT 100`).all(`%${q}%`)
-        : db.prepare(`SELECT * FROM customers ORDER BY last_seen_at DESC NULLS LAST, created_at DESC LIMIT 100`).all()
+        ? db.prepare(`SELECT * FROM customers WHERE username LIKE ? ORDER BY MAX(COALESCE(last_seen_at, 0), created_at) DESC LIMIT 100`).all(`%${q}%`)
+        : db.prepare(`SELECT * FROM customers ORDER BY MAX(COALESCE(last_seen_at, 0), created_at) DESC LIMIT 100`).all()
     ) as CustomerRow[];
     return rows.map(publicCustomer);
   });
@@ -113,18 +121,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/customers', async (request, reply) => {
     if (!requireStaff(request, reply)) return;
     const body = (request.body ?? {}) as Body;
-    const username = String(body.username ?? '').trim();
-    const pin = String(body.pin ?? '');
-    if (!USERNAME_RE.test(username)) return reply.code(400).send({ error: 'Username: 3 to 20 letters, numbers or _' });
-    if (!PIN_RE.test(pin)) return reply.code(400).send({ error: 'PIN: 4 to 6 digits' });
-    if (db.prepare(`SELECT 1 FROM customers WHERE username = ?`).get(username)) {
-      return reply.code(400).send({ error: 'That username is taken.' });
-    }
-    const id = Number(
-      db.prepare(`INSERT INTO customers (username, pin_hash, created_at) VALUES (?, ?, ?)`).run(username, hashSecret(pin), Date.now())
-        .lastInsertRowid,
-    );
-    return publicCustomer(db.prepare(`SELECT * FROM customers WHERE id = ?`).get(id) as CustomerRow);
+    const result = registerCustomer(String(body.username ?? '').trim(), String(body.pin ?? ''));
+    if (!result.ok) return reply.code(400).send({ error: result.error });
+    return publicCustomer(result.customer);
   });
 
   app.get<{ Params: { id: string } }>('/api/customers/:id', async (request, reply) => {
@@ -265,15 +264,46 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (promos.some((p) => !Number.isFinite(p.minPesos) || p.minPesos <= 0 || !Number.isInteger(p.bonusMinutes) || p.bonusMinutes <= 0)) {
       return reply.code(400).send({ error: 'Each promo needs a peso amount and whole bonus minutes above 0.' });
     }
+    const theme = body.theme ?? current.theme;
+    if (!THEMES.includes(theme)) return reply.code(400).send({ error: 'Unknown theme.' });
+    const accent = String(body.accent ?? current.accent).toLowerCase();
+    if (accent !== '' && !/^#[0-9a-f]{6}$/.test(accent)) return reply.code(400).send({ error: 'Pick a color like #0a84ff.' });
+    const flag = (key: 'rebootOnEnd' | 'allowRegistration' | 'webActivity' | 'liveView') =>
+      body[key] === undefined ? current[key] : Boolean(body[key]);
     const settings: Settings = {
       shopName,
       ratePerHour,
       promos: promos.sort((a, b) => a.minPesos - b.minPesos),
-      rebootOnEnd: body.rebootOnEnd === undefined ? current.rebootOnEnd : Boolean(body.rebootOnEnd),
+      rebootOnEnd: flag('rebootOnEnd'),
+      theme,
+      accent,
+      allowRegistration: flag('allowRegistration'),
+      webActivity: flag('webActivity'),
+      liveView: flag('liveView'),
     };
     saveSettings(settings);
-    hub.pushSettingsToClients();
+    hub.onSettingsChanged();
     return settings;
+  });
+
+  app.get('/api/signup-link', async (request, reply) => {
+    if (!requireStaff(request, reply)) return;
+    const lan = Object.values(os.networkInterfaces())
+      .flat()
+      .filter((a) => a && a.family === 'IPv4' && !a.internal)
+      .map((a) => a!.address);
+    const address = lan.find((a) => a.startsWith('192.168.')) ?? lan[0] ?? 'localhost';
+    return { url: `http://${address}:${config.port}/register` };
+  });
+
+  app.get('/api/screen-views', async (request, reply) => {
+    if (!requireStaff(request, reply, 'owner')) return;
+    return db
+      .prepare(
+        `SELECT id, staff_name AS staff, pc_name AS pcName, customer_name AS customer, started_at AS startedAt, ended_at AS endedAt
+         FROM screen_views ORDER BY id DESC LIMIT 50`,
+      )
+      .all();
   });
 
   // ---------------- Staff (owner only) ----------------
@@ -309,6 +339,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (password.length < 8) return reply.code(400).send({ error: 'Password: at least 8 characters.' });
     db.prepare(`UPDATE staff SET password_hash = ? WHERE id = ?`).run(hashSecret(password), id);
     db.prepare(`DELETE FROM staff_tokens WHERE staff_id = ?`).run(id);
+    hub.closeStaffSockets(id);
     return { ok: true };
   });
 
@@ -318,6 +349,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const id = Number(request.params.id);
     if (id === me.id) return reply.code(400).send({ error: 'You cannot remove your own account.' });
     db.prepare(`DELETE FROM staff WHERE id = ?`).run(id);
+    hub.closeStaffSockets(id);
     return { ok: true };
   });
 }

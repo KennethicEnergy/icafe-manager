@@ -32,12 +32,25 @@ export interface Promo {
   bonusMinutes: number;
 }
 
+export const THEMES = ['classic', 'liquid-glass', 'material'] as const;
+export type Theme = (typeof THEMES)[number];
+
 export interface Settings {
   shopName: string;
   ratePerHour: number;
   promos: Promo[];
   /** Restart the PC when a session ends, so the diskless image wipes it clean. */
   rebootOnEnd: boolean;
+  /** Look of the lock screen, the notch and the dashboard. */
+  theme: Theme;
+  /** #rrggbb, or empty for the theme's own color. */
+  accent: string;
+  /** Let customers make their own account on the lock screen and the phone sign-up page. */
+  allowRegistration: boolean;
+  /** Show staff the site name (never the full address) open in the browser. Customers are told. */
+  webActivity: boolean;
+  /** Let staff view a PC's screen during a session. The customer's notch says so while it happens. */
+  liveView: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -48,6 +61,11 @@ export const DEFAULT_SETTINGS: Settings = {
     { minPesos: 100, bonusMinutes: 30 },
   ],
   rebootOnEnd: true,
+  theme: 'classic',
+  accent: '',
+  allowRegistration: true,
+  webActivity: false,
+  liveView: false,
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -104,6 +122,14 @@ CREATE TABLE IF NOT EXISTS topups (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS topups_created ON topups(created_at);
+CREATE TABLE IF NOT EXISTS screen_views (
+  id INTEGER PRIMARY KEY,
+  staff_name TEXT NOT NULL,
+  pc_name TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -124,6 +150,7 @@ export function saveSettings(settings: Settings): void {
 
 /** Close sessions left open by a crash or restart. Time was already charged up to the last tick. */
 export function closeDanglingSessions(): number {
+  db.prepare(`UPDATE screen_views SET ended_at = started_at WHERE ended_at IS NULL`).run();
   return db
     .prepare(`UPDATE sessions SET ended_at = ?, end_reason = 'server_restart' WHERE ended_at IS NULL`)
     .run(Date.now()).changes;

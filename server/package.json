@@ -1,6 +1,6 @@
 {
   "name": "cafetime-server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "CafeTime server: accounts, prepaid time, sessions and the dashboard API for a PC rental shop",
@@ -8,7 +8,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "sim-pc": "tsx scripts/sim-pc.ts"
+    "sim-pc": "tsx scripts/sim-pc.ts",
+    "test": "node --test tests/api.test.mjs"
   },
   "engines": {
     "node": ">=20"

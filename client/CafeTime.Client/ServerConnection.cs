@@ -31,6 +31,9 @@ internal sealed class ServerConnection : IDisposable
 
     public void Send(object payload) => _ = SendAsync(payload);
 
+    /// <summary>One screen picture. Waits for the send, so a slow network gets fewer pictures instead of a queue.</summary>
+    public Task SendFrameAsync(byte[] jpeg) => SendAsync(jpeg, WebSocketMessageType.Binary);
+
     private async Task RunAsync()
     {
         while (!_cts.IsCancellationRequested)
@@ -117,15 +120,16 @@ internal sealed class ServerConnection : IDisposable
         }
     }
 
-    private async Task SendAsync(object payload)
+    private Task SendAsync(object payload) => SendAsync(JsonSerializer.SerializeToUtf8Bytes(payload), WebSocketMessageType.Text);
+
+    private async Task SendAsync(byte[] bytes, WebSocketMessageType type)
     {
         var socket = _socket;
         if (socket is null || socket.State != WebSocketState.Open) return;
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         await _sendLock.WaitAsync();
         try
         {
-            await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, _cts.Token);
+            await socket.SendAsync(new ArraySegment<byte>(bytes), type, true, _cts.Token);
         }
         catch (Exception ex)
         {

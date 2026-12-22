@@ -43,7 +43,7 @@ export function SalesPage() {
             <li key={d.day} className="grid grid-cols-[5.5rem_1fr_4.5rem] items-center gap-3 text-sm">
               <span className="text-zinc-600">{new Date(`${d.day}T00:00:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', weekday: 'short' })}</span>
               <span className="h-2 rounded-full bg-zinc-100">
-                <span className="block h-2 rounded-full bg-zinc-900" style={{ width: `${(d.pesos / max) * 100}%` }} />
+                <span className="block h-2 rounded-full ct-fill" style={{ width: `${(d.pesos / max) * 100}%` }} />
               </span>
               <span className="text-right font-medium">{pesos(d.pesos)}</span>
             </li>

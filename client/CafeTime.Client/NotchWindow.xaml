@@ -15,7 +15,7 @@
         Foreground="White">
     <Window.Resources>
         <Style x:Key="NotchButton" TargetType="Button">
-            <Setter Property="Background" Value="#3F3F46" />
+            <Setter Property="Background" Value="#33FFFFFF" />
             <Setter Property="Foreground" Value="White" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Cursor" Value="Hand" />
@@ -23,12 +23,12 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="10,7">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource NotchButtonRadius}" Padding="10,7">
                             <ContentPresenter HorizontalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="#52525B" />
+                                <Setter TargetName="Bg" Property="Background" Value="#55FFFFFF" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="#A1A1AA" />
@@ -40,24 +40,28 @@
         </Style>
     </Window.Resources>
 
-    <Border x:Name="Shell" Background="#F218181B" CornerRadius="0,0,16,16" Padding="20,7,20,9" MinWidth="230"
+    <Border x:Name="Shell" Background="{DynamicResource NotchBg}" CornerRadius="{DynamicResource NotchRadius}"
+            BorderBrush="{DynamicResource NotchLine}" BorderThickness="1,0,1,1" Padding="20,7,20,9" MinWidth="230"
             Cursor="Hand" MouseLeftButtonUp="Shell_Click">
         <StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <TextBlock x:Name="UserText" Foreground="#D4D4D8" FontSize="14" VerticalAlignment="Center" Text="" />
-                <TextBlock x:Name="Separator" Text="  ·  " Foreground="#71717A" FontSize="14" VerticalAlignment="Center" />
+                <TextBlock x:Name="Separator" Text="  ·  " Foreground="#A1A1AA" FontSize="14" VerticalAlignment="Center" />
                 <TextBlock x:Name="TimeText" FontSize="18" FontWeight="SemiBold" FontFamily="Consolas" VerticalAlignment="Center" Text="0:00:00" />
             </StackPanel>
+
+            <TextBlock x:Name="ViewingText" Visibility="Collapsed" Text="Staff is viewing this screen" Foreground="#FDE68A" FontSize="13"
+                       FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0" />
 
             <StackPanel x:Name="ExpandedPanel" Visibility="Collapsed" Width="250" Margin="0,10,0,4">
                 <TextBlock x:Name="NoticeText" Visibility="Collapsed" FontSize="14" FontWeight="SemiBold" TextAlignment="Center"
                            TextWrapping="Wrap" Margin="0,0,0,6" />
                 <DockPanel Margin="0,2">
-                    <TextBlock Text="Time left" Foreground="#A1A1AA" FontSize="13" />
+                    <TextBlock Text="Time left" Foreground="#D4D4D8" FontSize="13" />
                     <TextBlock x:Name="TimeLeftText" HorizontalAlignment="Right" FontSize="13" />
                 </DockPanel>
                 <DockPanel Margin="0,2">
-                    <TextBlock Text="PC" Foreground="#A1A1AA" FontSize="13" />
+                    <TextBlock Text="PC" Foreground="#D4D4D8" FontSize="13" />
                     <TextBlock x:Name="PcText" HorizontalAlignment="Right" FontSize="13" />
                 </DockPanel>
                 <Button x:Name="LogoutButton" Style="{StaticResource NotchButton}" Content="Log out (keeps your unused time)" Click="Logout_Click" />

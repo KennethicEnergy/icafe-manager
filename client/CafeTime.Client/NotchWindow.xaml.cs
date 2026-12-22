@@ -9,7 +9,6 @@ namespace CafeTime.Client;
 /// <summary>The small bar at the top centre of the screen during a session: username and time left.</summary>
 public partial class NotchWindow : Window
 {
-    private static readonly Brush NormalBrush = new SolidColorBrush(Color.FromArgb(0xF2, 0x18, 0x18, 0x1B));
     private static readonly Brush WarnBrush = new SolidColorBrush(Color.FromArgb(0xF2, 0xB4, 0x53, 0x09));
     private static readonly Brush CriticalBrush = new SolidColorBrush(Color.FromArgb(0xF2, 0xB9, 0x1C, 0x1C));
     private const string LogoutLabel = "Log out (keeps your unused time)";
@@ -72,7 +71,8 @@ public partial class NotchWindow : Window
         CallStaffButton.Visibility = Visibility.Visible;
         DisarmLogout();
         NoticeText.Visibility = Visibility.Collapsed;
-        Shell.Background = NormalBrush;
+        SetShell(null);
+        SetViewing(false);
         Collapse();
         Show();
         PlaceAtTopCentre();
@@ -85,7 +85,8 @@ public partial class NotchWindow : Window
         TimeText.Visibility = Visibility.Collapsed;
         LogoutButton.Visibility = Visibility.Collapsed;
         CallStaffButton.Visibility = Visibility.Collapsed;
-        Shell.Background = WarnBrush;
+        SetShell(WarnBrush);
+        SetViewing(false);
         Collapse();
         Show();
         PlaceAtTopCentre();
@@ -97,10 +98,18 @@ public partial class NotchWindow : Window
         var text = $"{(int)remaining.TotalHours}:{remaining.Minutes:00}:{remaining.Seconds:00}";
         TimeText.Text = text;
         TimeLeftText.Text = text;
-        Shell.Background = remaining.TotalSeconds <= 60 ? CriticalBrush
-            : remaining.TotalSeconds <= 300 ? WarnBrush
-            : NormalBrush;
+        SetShell(remaining.TotalSeconds <= 60 ? CriticalBrush : remaining.TotalSeconds <= 300 ? WarnBrush : null);
     }
+
+    /// <summary>A warning color, or null for the theme's own notch.</summary>
+    private void SetShell(Brush? warning)
+    {
+        if (warning is null) Shell.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "NotchBg");
+        else Shell.Background = warning;
+    }
+
+    /// <summary>Stays on the notch, open or closed, for as long as staff have the live view open.</summary>
+    public void SetViewing(bool viewing) => ViewingText.Visibility = viewing ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Opens the notch with a notice for a few seconds, e.g. "5 minutes left".</summary>
     public void Notify(string text)
