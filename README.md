@@ -10,6 +10,23 @@ Prepaid time and lock screens for a PC rental shop. Customers pay at the counter
 
 Full setup and how-to guide (network, diskless, daily use, troubleshooting): [CafeTime guide](https://claude.ai/artifact/7wCgKpYBosbmHaZ3ZFnn11).
 
+## Features
+
+**On the rental PCs**
+- Lock screen with log in and "Create an account"; no phone or Wi-Fi needed
+- Notch with the time left, Log out (keeps unused time) and Call staff; warnings at 5 minutes and 1 minute
+- Locks when time runs out or the server is unreachable for 60 seconds, and can restart to wipe the session
+- Three themes with your own shop color
+
+**Dashboard** (computer or phone)
+- Live PCs: end a session, send a message, restart, shut down, maintenance unlock, call-staff alerts
+- Customers: load time by pesos or minutes, reset PIN, ban, history
+- Sales: today, the last 30 days, and who loaded each top-up
+- Optional, and always shown to the customer: the website open on each PC, and a live view of one screen
+- Owner and staff accounts, rates and promos
+
+**Server**: one SQLite file, backed up daily (last 14 kept).
+
 ## Screenshots
 
 Demo data. The lock screens and notch are from the real client running on Windows.
@@ -22,13 +39,17 @@ Demo data. The lock screens and notch are from the real client running on Window
 | --- | --- |
 | ![Create an account](docs/screenshots/register.jpg) | ![Notch](docs/screenshots/notch.jpg) |
 
-**Live PCs** (desktop): who is playing where, time left, and a call-staff alert
+**Dashboard: live PCs** (Liquid glass theme)
 
-![Live PCs](docs/screenshots/pcs.png)
+![Live PCs](docs/screenshots/pcs.jpg)
 
-| Load time (phone) | Customers (phone) | Sales (phone) |
-| --- | --- | --- |
-| ![Load time](docs/screenshots/load-time.png) | ![Customers](docs/screenshots/customers.png) | ![Sales](docs/screenshots/sales.png) |
+| One PC: controls and websites | Live view |
+| --- | --- |
+| ![PC controls and websites](docs/screenshots/pc-websites.jpg) | ![Live view](docs/screenshots/live-view.jpg) |
+
+| Load time | Customers | Sales | Settings |
+| --- | --- | --- | --- |
+| ![Load time](docs/screenshots/load-time.jpg) | ![Customers](docs/screenshots/customers.jpg) | ![Sales](docs/screenshots/sales.jpg) | ![Settings](docs/screenshots/settings.jpg) |
 
 ## Network topology
 
@@ -60,7 +81,7 @@ The router plugs straight into the switch; the old Main PC no longer sits betwee
    npm run build
    npm start
    ```
-4. Open `http://localhost:4000/` and log in with the owner account from `.env`.
+4. Open `http://localhost:4000/` and log in with the owner account from `.env`, then change the password under Settings.
 5. To run it in the background and start with Windows: `powershell -ExecutionPolicy Bypass -File install-service.ps1` (as Administrator).
 
 ## Build the Windows client
@@ -71,7 +92,7 @@ On any Windows PC with the .NET 8 SDK:
 dotnet publish client/CafeTime.Client/CafeTime.Client.csproj -c Release -o publish
 ```
 
-Or push this repo to GitHub: the workflow in `.github/workflows/build-client.yml` builds `CafeTimeClient.exe` and attaches it to the run as a download.
+Or let GitHub do it: open the latest green **Build Windows client** run in the Actions tab and download **CafeTimeClient** under Artifacts.
 
 The build output (or the GitHub Actions download) is one folder: `CafeTimeClient.exe`, `config.json`, `install.cmd`, `install.ps1` and `uninstall.ps1`.
 
@@ -107,12 +128,12 @@ To try it on your own PC first, put `config.json` next to the exe with `"testMod
 
 Both are **off** until the owner turns them on under **Settings → Monitoring**.
 
-- **Websites**: the site name in the browser window in front (`youtube.com`), never the page, searches or typing. Kept in memory for the current session only. Reads Chrome, Edge, Firefox, Brave, Opera and Vivaldi.
+- **Websites**: the site name in the browser window in front (`youtube.com`), never the page, searches or typing. Kept in memory for the current session only. Tested in Edge; written to also read Chrome, Firefox, Brave, Opera and Vivaldi.
 - **Live view**: about one picture per second of one PC, only during a session. Never recorded. The owner can see which staff member viewed which screen.
 
 Customers are always told: a line on the lock screen before they log in, and "Staff is viewing this screen" on the notch for as long as someone is watching. Keep those notices. Customers have a right to know, many are minors, and the Data Privacy Act (RA 10173) expects it.
 
-Games in exclusive fullscreen can show as a black picture. Borderless windowed mode works.
+Games in exclusive fullscreen can show as a black picture. Set those games to borderless windowed.
 
 ## Updating from v1.0
 

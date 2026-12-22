@@ -184,7 +184,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
           {mode === 'pesos' && (
             <div className="flex flex-wrap gap-2">
               {QUICK_PESOS.map((p) => (
-                <Button type="button" key={p} onClick={() => (setAmount(String(p)), setError(''))} className={amount === String(p) ? 'ring-2 ring-zinc-900' : ''}>
+                <Button type="button" key={p} onClick={() => (setAmount(String(p)), setError(''))} className={amount === String(p) ? 'outline-2 outline-[var(--accent)]' : ''}>
                   ₱{p}
                 </Button>
               ))}
