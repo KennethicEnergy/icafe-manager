@@ -7,10 +7,11 @@ param([int] $Port = 4000)
 $ErrorActionPreference = 'Stop'
 
 $node = (Get-Command node -ErrorAction Stop).Source
+if ([version]((& $node --version).TrimStart('v')) -lt [version]'22.16.0') { throw 'Node.js is too old. Install the current LTS from nodejs.org, then run this again.' }
 if (-not (Test-Path (Join-Path $PSScriptRoot 'dist\index.js'))) { throw 'Run "npm run build" first.' }
 if (-not (Test-Path (Join-Path $PSScriptRoot '.env'))) { throw 'Copy .env.example to .env and fill it in first.' }
 
-$action = New-ScheduledTaskAction -Execute $node -Argument 'dist\index.js' -WorkingDirectory $PSScriptRoot
+$action = New-ScheduledTaskAction -Execute $node -Argument '--disable-warning=ExperimentalWarning dist\index.js' -WorkingDirectory $PSScriptRoot
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `

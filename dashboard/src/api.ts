@@ -1,3 +1,5 @@
+import type { Theme } from './theme';
+
 export type Role = 'owner' | 'staff';
 
 export interface Staff {
@@ -13,7 +15,8 @@ export interface Pc {
   version: string | null;
   maintenance: boolean;
   lastSeenAt: number;
-  session: { customerId: number; username: string; startedAt: number; remainingSec: number } | null;
+  viewing: boolean;
+  session: { customerId: number; username: string; startedAt: number; remainingSec: number; site: string | null } | null;
 }
 
 export interface Customer {
@@ -41,6 +44,28 @@ export interface Settings {
   ratePerHour: number;
   promos: Promo[];
   rebootOnEnd: boolean;
+  theme: Theme;
+  accent: string;
+  allowRegistration: boolean;
+  webActivity: boolean;
+  liveView: boolean;
+}
+
+export type PublicShop = Pick<Settings, 'shopName' | 'theme' | 'accent'>;
+
+export interface SiteVisit {
+  site: string;
+  seconds: number;
+  lastAt: number;
+}
+
+export interface ScreenView {
+  id: number;
+  staff: string;
+  pcName: string;
+  customer: string;
+  startedAt: number;
+  endedAt: number | null;
 }
 
 export interface Summary {

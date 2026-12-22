@@ -4,8 +4,10 @@
  */
 import type { WebSocket } from 'ws';
 import { config } from './config.js';
-import { db, getSettings, type CustomerRow } from './db.js';
-import { hashSecret, verifySecret, safeEqual, USERNAME_RE, PIN_RE, PC_NAME_RE } from './security.js';
+import { db, getSettings, transaction, type CustomerRow, type Settings } from './db.js';
+import { verifySecret, safeEqual, PC_NAME_RE } from './security.js';
+import { registerCustomer } from './customers.js';
+import type { StaffUser } from './auth.js';
 
 /** Stop charging a session when its PC has been silent this long. */
 const HEARTBEAT_GRACE_MS = 15_000;
@@ -18,6 +20,10 @@ const PIN_LOCK_MS = 5 * 60_000;
 const REGISTRATIONS_PER_PC = 5;
 const REGISTRATION_WINDOW_MS = 10 * 60_000;
 const CALL_STAFF_COOLDOWN_MS = 30_000;
+const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
+const MAX_SITES = 200;
+/** Skip frames for a dashboard that cannot keep up. */
+const MAX_BUFFERED = 2 * 1024 * 1024;
 
 export type EndReason = 'logout' | 'time_up' | 'staff' | 'offline' | 'banned';
 export type PcAction = 'restart' | 'shutdown' | 'unlock' | 'lock';
@@ -40,6 +46,15 @@ interface ActiveSession {
   startedAt: number;
   lastChargeAt: number;
   lastPushAt: number;
+  /** Browser site in front right now. Site name only; memory only. */
+  site: string | null;
+  siteSince: number;
+  sites: Map<string, { ms: number; lastAt: number }>;
+}
+
+interface Watch {
+  pcName: string;
+  viewId: number;
 }
 
 export interface PcSnapshot {
@@ -49,12 +64,15 @@ export interface PcSnapshot {
   version: string | null;
   maintenance: boolean;
   lastSeenAt: number;
-  session: { customerId: number; username: string; startedAt: number; remainingSec: number } | null;
+  viewing: boolean;
+  session: { customerId: number; username: string; startedAt: number; remainingSec: number; site: string | null } | null;
 }
 
 const conns = new Map<string, PcConn>();
 const active = new Map<string, ActiveSession>();
-const adminSockets = new Set<WebSocket>();
+const adminSockets = new Map<WebSocket, StaffUser>();
+/** Which PC each dashboard is viewing: one at a time. */
+const watches = new Map<WebSocket, Watch>();
 const registrations = new Map<string, number[]>();
 
 function send(socket: WebSocket, message: Record<string, unknown>): void {
@@ -82,15 +100,16 @@ function sessionForCustomer(customerId: number): ActiveSession | undefined {
   return undefined;
 }
 
-const chargeTx = db.transaction((customerId: number, sessionId: number, deltaMs: number) => {
-  const balance = getBalanceMs(customerId);
-  const charged = Math.min(deltaMs, balance);
-  if (charged > 0) {
-    db.prepare(`UPDATE customers SET balance_ms = balance_ms - ?, last_seen_at = ? WHERE id = ?`).run(charged, Date.now(), customerId);
-    db.prepare(`UPDATE sessions SET used_ms = used_ms + ? WHERE id = ?`).run(charged, sessionId);
-  }
-  return balance - charged;
-});
+const chargeTx = (customerId: number, sessionId: number, deltaMs: number): number =>
+  transaction(() => {
+    const balance = getBalanceMs(customerId);
+    const charged = Math.min(deltaMs, balance);
+    if (charged > 0) {
+      db.prepare(`UPDATE customers SET balance_ms = balance_ms - ?, last_seen_at = ? WHERE id = ?`).run(charged, Date.now(), customerId);
+      db.prepare(`UPDATE sessions SET used_ms = used_ms + ? WHERE id = ?`).run(charged, sessionId);
+    }
+    return balance - charged;
+  });
 
 /** Charge a session for the time since its last charge, only while its PC is heard from. Returns the new balance. */
 function charge(session: ActiveSession, now: number): number {
@@ -111,6 +130,7 @@ export function endSession(
   charge(session, Date.now());
   db.prepare(`UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ?`).run(Date.now(), reason, session.sessionId);
   active.delete(pcName);
+  endWatches(pcName, 'The session ended.');
   const reboot = opts.reboot ?? getSettings().rebootOnEnd;
   sendToPc(pcName, { type: 'lock', reason, reboot, message: opts.message ?? null });
   broadcastSnapshot();
@@ -127,7 +147,11 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
     if (!conn) socket.close(4001, 'hello timeout');
   }, 10_000);
 
-  socket.on('message', (raw) => {
+  socket.on('message', (raw, isBinary) => {
+    if (isBinary) {
+      if (conn) forwardFrame(conn, raw as Buffer);
+      return;
+    }
     let msg: Record<string, unknown>;
     try {
       msg = JSON.parse(raw.toString());
@@ -167,12 +191,12 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
       send(socket, {
         type: 'welcome',
         pcName,
-        shopName: settings.shopName,
-        ratePerHour: settings.ratePerHour,
+        ...clientSettings(settings),
         session: session
           ? { username: session.username, remainingSec: Math.floor(getBalanceMs(session.customerId) / 1000) }
           : null,
       });
+      if ([...watches.values()].some((w) => w.pcName === pcName)) send(socket, { type: 'watch', on: true });
       broadcastSnapshot();
       return;
     }
@@ -191,6 +215,9 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
       case 'logout':
         endSession(conn.name, 'logout');
         break;
+      case 'web':
+        handleWeb(conn, msg.site);
+        break;
       case 'callStaff':
         handleCallStaff(conn);
         break;
@@ -201,6 +228,7 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
     clearTimeout(helloTimer);
     if (conn && conns.get(conn.name)?.socket === socket) {
       conns.delete(conn.name);
+      endWatches(conn.name, 'The PC went offline.');
       broadcastSnapshot();
     }
   });
@@ -209,13 +237,12 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
 
 function handleRegister(conn: PcConn, username: string, pin: string): void {
   const fail = (message: string) => send(conn.socket, { type: 'registerError', message });
+  if (!getSettings().allowRegistration) return fail('Sign-up is closed. Ask the staff to make your account.');
   const now = Date.now();
   const recent = (registrations.get(conn.name) ?? []).filter((t) => now - t < REGISTRATION_WINDOW_MS);
   if (recent.length >= REGISTRATIONS_PER_PC) return fail('Too many new accounts from this PC. Ask the staff.');
-  if (!USERNAME_RE.test(username)) return fail('Username: 3 to 20 letters, numbers or _');
-  if (!PIN_RE.test(pin)) return fail('PIN: 4 to 6 digits');
-  if (getCustomerByName(username)) return fail('That username is taken.');
-  db.prepare(`INSERT INTO customers (username, pin_hash, created_at) VALUES (?, ?, ?)`).run(username, hashSecret(pin), now);
+  const result = registerCustomer(username, pin);
+  if (!result.ok) return fail(result.error);
   recent.push(now);
   registrations.set(conn.name, recent);
   send(conn.socket, { type: 'registerOk', username });
@@ -259,6 +286,9 @@ function handleLogin(conn: PcConn, username: string, pin: string): void {
     startedAt: now,
     lastChargeAt: now,
     lastPushAt: now,
+    site: null,
+    siteSince: now,
+    sites: new Map(),
   });
   send(conn.socket, { type: 'loginOk', username: customer.username, remainingSec: Math.floor(customer.balance_ms / 1000) });
   broadcastSnapshot();
@@ -314,6 +344,7 @@ export function snapshot(): PcSnapshot[] {
         ip: conn?.ip ?? null,
         version: conn?.version ?? null,
         maintenance: conn?.maintenance ?? false,
+        viewing: [...watches.values()].some((w) => w.pcName === row.name),
         lastSeenAt: row.last_seen_at,
         session: session
           ? {
@@ -321,6 +352,7 @@ export function snapshot(): PcSnapshot[] {
               username: session.username,
               startedAt: session.startedAt,
               remainingSec: Math.floor(getBalanceMs(session.customerId) / 1000),
+              site: session.site,
             }
           : null,
       };
@@ -329,7 +361,7 @@ export function snapshot(): PcSnapshot[] {
 }
 
 export function broadcastAdmins(message: Record<string, unknown>): void {
-  for (const socket of adminSockets) send(socket, message);
+  for (const socket of adminSockets.keys()) send(socket, message);
 }
 
 export function broadcastSnapshot(): void {
@@ -338,11 +370,113 @@ export function broadcastSnapshot(): void {
   broadcastAdmins({ type: 'pcs', pcs: snapshot() });
 }
 
-export function addAdminSocket(socket: WebSocket): void {
-  adminSockets.add(socket);
+export function addAdminSocket(socket: WebSocket, staff: StaffUser): void {
+  adminSockets.set(socket, staff);
   send(socket, { type: 'pcs', pcs: snapshot() });
-  socket.on('close', () => adminSockets.delete(socket));
+  socket.on('message', (raw, isBinary) => {
+    if (isBinary) return;
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (msg?.type === 'watch') startWatch(socket, staff, String(msg.pcName ?? ''));
+    if (msg?.type === 'unwatch') stopWatch(socket);
+  });
+  socket.on('close', () => {
+    stopWatch(socket);
+    adminSockets.delete(socket);
+  });
   socket.on('error', () => socket.close());
+}
+
+/** Cut off open dashboards when an account is removed or its password changes. */
+export function closeStaffSockets(staffId: number): void {
+  for (const [socket, staff] of adminSockets) if (staff.id === staffId) socket.close(4401, 'login required');
+}
+
+// ---------------------------------------------------------------------------
+// Live view: only during a session, only while a dashboard has it open, never saved.
+// ---------------------------------------------------------------------------
+
+function startWatch(socket: WebSocket, staff: StaffUser, pcName: string): void {
+  stopWatch(socket);
+  const session = active.get(pcName);
+  const refuse = (message: string) => send(socket, { type: 'watchEnded', pcName, message });
+  if (!getSettings().liveView) return refuse('Live view is turned off in Settings.');
+  if (!conns.has(pcName)) return refuse('That PC is offline.');
+  if (!session) return refuse('Nobody is playing on that PC.');
+  const viewId = Number(
+    db
+      .prepare(`INSERT INTO screen_views (staff_name, pc_name, customer_name, started_at) VALUES (?, ?, ?, ?)`)
+      .run(staff.username, pcName, session.username, Date.now()).lastInsertRowid,
+  );
+  watches.set(socket, { pcName, viewId });
+  sendToPc(pcName, { type: 'watch', on: true });
+  broadcastSnapshot();
+}
+
+function stopWatch(socket: WebSocket): void {
+  const watch = watches.get(socket);
+  if (!watch) return;
+  watches.delete(socket);
+  db.prepare(`UPDATE screen_views SET ended_at = ? WHERE id = ?`).run(Date.now(), watch.viewId);
+  if (![...watches.values()].some((w) => w.pcName === watch.pcName)) sendToPc(watch.pcName, { type: 'watch', on: false });
+  broadcastSnapshot();
+}
+
+function endWatches(pcName: string | null, message: string): void {
+  for (const [socket, watch] of [...watches]) {
+    if (pcName !== null && watch.pcName !== pcName) continue;
+    stopWatch(socket);
+    send(socket, { type: 'watchEnded', pcName: watch.pcName, message });
+  }
+}
+
+function forwardFrame(conn: PcConn, frame: Buffer): void {
+  if (!active.has(conn.name) || frame[0] !== 0xff || frame[1] !== 0xd8) return; // JPEG only
+  for (const [socket, watch] of watches) {
+    if (watch.pcName === conn.name && socket.readyState === 1 && socket.bufferedAmount < MAX_BUFFERED) socket.send(frame);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Web activity: site names for the current session, in memory only
+// ---------------------------------------------------------------------------
+
+function countSiteTime(session: ActiveSession, now: number): void {
+  if (session.site) {
+    const entry = session.sites.get(session.site);
+    if (entry) {
+      entry.ms += now - session.siteSince;
+      entry.lastAt = now;
+    }
+  }
+  session.siteSince = now;
+}
+
+function handleWeb(conn: PcConn, value: unknown): void {
+  const session = active.get(conn.name);
+  if (!session || !getSettings().webActivity) return;
+  const site = typeof value === 'string' && HOST_RE.test(value) ? value : null;
+  const now = Date.now();
+  countSiteTime(session, now);
+  if (site && !session.sites.has(site)) {
+    if (session.sites.size >= MAX_SITES) return;
+    session.sites.set(site, { ms: 0, lastAt: now });
+  }
+  session.site = site;
+  broadcastSnapshot();
+}
+
+export function sitesFor(pcName: string): { site: string; seconds: number; lastAt: number }[] {
+  const session = active.get(pcName);
+  if (!session) return [];
+  countSiteTime(session, Date.now());
+  return [...session.sites]
+    .map(([site, s]) => ({ site, seconds: Math.floor(s.ms / 1000), lastAt: s.lastAt }))
+    .sort((a, b) => b.lastAt - a.lastAt);
 }
 
 /** Call after a customer's balance changes from the dashboard, so a playing customer sees it at once. */
@@ -406,11 +540,30 @@ export function forgetPc(pcName: string): string | null {
   return null;
 }
 
-export function pushSettingsToClients(): void {
+/** What each PC needs to know about the shop's settings. */
+function clientSettings(s: Settings) {
+  return {
+    shopName: s.shopName,
+    ratePerHour: s.ratePerHour,
+    theme: s.theme,
+    accent: s.accent,
+    allowRegistration: s.allowRegistration,
+    webActivity: s.webActivity,
+    liveView: s.liveView,
+  };
+}
+
+export function onSettingsChanged(): void {
   const settings = getSettings();
-  for (const conn of conns.values()) {
-    send(conn.socket, { type: 'settings', shopName: settings.shopName, ratePerHour: settings.ratePerHour });
+  if (!settings.liveView) endWatches(null, 'Live view was turned off.');
+  if (!settings.webActivity) {
+    for (const session of active.values()) {
+      session.site = null;
+      session.sites.clear();
+    }
   }
+  for (const conn of conns.values()) send(conn.socket, { type: 'settings', ...clientSettings(settings) });
+  broadcastSnapshot();
 }
 
 export function isCustomerActive(customerId: number): boolean {

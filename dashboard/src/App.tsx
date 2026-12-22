@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, type Settings, type Staff } from './api';
+import { api, type PublicShop, type Settings, type Staff } from './api';
 import { useLive } from './useLive';
+import { applyTheme } from './theme';
 import { Login } from './pages/Login';
 import { PcsPage } from './pages/Pcs';
 import { CustomersPage } from './pages/Customers';
@@ -28,6 +29,7 @@ export default function App() {
   const live = useLive(Boolean(me));
 
   useEffect(() => {
+    api<PublicShop>('/api/public/shop').then((s) => applyTheme(s.theme, s.accent), () => undefined);
     api<Staff>('/api/auth/me').then(setMe, () => setMe(null));
     const onLogout = () => setMe(null);
     const onHash = () => setTab(tabFromHash());
@@ -43,6 +45,10 @@ export default function App() {
     if (me) api<Settings>('/api/settings').then(setSettings, () => undefined);
   }, [me]);
 
+  useEffect(() => {
+    if (settings) applyTheme(settings.theme, settings.accent);
+  }, [settings]);
+
   if (me === undefined) return null;
   if (me === null) return <Login onLogin={setMe} />;
 
@@ -56,11 +62,11 @@ export default function App() {
 
   return (
     <div className="mx-auto min-h-screen max-w-5xl pb-24 sm:pb-8">
-      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-zinc-50/90 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-40 ct-bar border-b px-4 py-3">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-base font-semibold">{settings?.shopName ?? 'CafeTime'}</h1>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-600">
               {live.connected ? `${busy} in use · ${online} online` : 'Reconnecting…'} · {me.username}
             </p>
           </div>
@@ -69,7 +75,7 @@ export default function App() {
               <a
                 key={t.id}
                 href={`#${t.id}`}
-                className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === t.id ? 'bg-zinc-900 text-white' : 'text-zinc-700 hover:bg-zinc-100'}`}
+                className={`ct-btn px-3 py-2 text-sm font-medium ${tab === t.id ? 'ct-primary' : 'ct-hover text-zinc-700'}`}
               >
                 {t.label}
               </a>
@@ -98,15 +104,15 @@ export default function App() {
       )}
 
       <main className="px-4 pt-4">
-        {tab === 'pcs' && <PcsPage pcs={live.pcs} me={me} />}
+        {tab === 'pcs' && <PcsPage pcs={live.pcs} me={me} live={live} settings={settings} />}
         {tab === 'customers' && settings && <CustomersPage settings={settings} />}
         {tab === 'sales' && <SalesPage />}
         {tab === 'settings' && settings && <SettingsPage me={me} settings={settings} onSaved={setSettings} />}
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-zinc-200 bg-white pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid ct-bar grid-cols-4 border-t pb-[env(safe-area-inset-bottom)] sm:hidden">
         {TABS.map((t) => (
-          <a key={t.id} href={`#${t.id}`} className={`py-3 text-center text-sm font-medium ${tab === t.id ? 'text-zinc-900' : 'text-zinc-400'}`}>
+          <a key={t.id} href={`#${t.id}`} className={`py-3 text-center text-sm font-medium ${tab === t.id ? 'text-zinc-900' : 'text-zinc-600'}`}>
             {t.label}
           </a>
         ))}

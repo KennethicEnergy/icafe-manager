@@ -1,4 +1,5 @@
-import Database from 'better-sqlite3';
+// SQLite built into Node (22.16+), so installing on Windows never needs a compiler.
+import { backup, DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
@@ -32,12 +33,25 @@ export interface Promo {
   bonusMinutes: number;
 }
 
+export const THEMES = ['classic', 'liquid-glass', 'material'] as const;
+export type Theme = (typeof THEMES)[number];
+
 export interface Settings {
   shopName: string;
   ratePerHour: number;
   promos: Promo[];
   /** Restart the PC when a session ends, so the diskless image wipes it clean. */
   rebootOnEnd: boolean;
+  /** Look of the lock screen, the notch and the dashboard. */
+  theme: Theme;
+  /** #rrggbb, or empty for the theme's own color. */
+  accent: string;
+  /** Let customers make their own account on a rental PC's lock screen. */
+  allowRegistration: boolean;
+  /** Show staff the site name (never the full address) open in the browser. Customers are told. */
+  webActivity: boolean;
+  /** Let staff view a PC's screen during a session. The customer's notch says so while it happens. */
+  liveView: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -48,12 +62,29 @@ export const DEFAULT_SETTINGS: Settings = {
     { minPesos: 100, bonusMinutes: 30 },
   ],
   rebootOnEnd: true,
+  theme: 'classic',
+  accent: '',
+  allowRegistration: true,
+  webActivity: false,
+  liveView: false,
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });
-export const db = new Database(path.join(config.dataDir, 'cafetime.db'));
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+export const db = new DatabaseSync(path.join(config.dataDir, 'cafetime.db'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+/** Run all of fn's writes or none of them. fn must not be async. */
+export function transaction<T>(fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS staff (
@@ -104,6 +135,14 @@ CREATE TABLE IF NOT EXISTS topups (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS topups_created ON topups(created_at);
+CREATE TABLE IF NOT EXISTS screen_views (
+  id INTEGER PRIMARY KEY,
+  staff_name TEXT NOT NULL,
+  pc_name TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -124,9 +163,10 @@ export function saveSettings(settings: Settings): void {
 
 /** Close sessions left open by a crash or restart. Time was already charged up to the last tick. */
 export function closeDanglingSessions(): number {
-  return db
-    .prepare(`UPDATE sessions SET ended_at = ?, end_reason = 'server_restart' WHERE ended_at IS NULL`)
-    .run(Date.now()).changes;
+  db.prepare(`UPDATE screen_views SET ended_at = started_at WHERE ended_at IS NULL`).run();
+  return Number(
+    db.prepare(`UPDATE sessions SET ended_at = ?, end_reason = 'server_restart' WHERE ended_at IS NULL`).run(Date.now()).changes,
+  );
 }
 
 const BACKUPS_TO_KEEP = 14;
@@ -136,7 +176,7 @@ export async function backupDatabase(): Promise<string> {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const file = path.join(dir, `cafetime-${stamp}.db`);
-  await db.backup(file);
+  await backup(db, file);
   const old = fs
     .readdirSync(dir)
     .filter((f) => f.startsWith('cafetime-') && f.endsWith('.db'))

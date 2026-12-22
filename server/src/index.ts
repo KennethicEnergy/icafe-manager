@@ -8,6 +8,7 @@ import { backupDatabase, closeDanglingSessions, db } from './db.js';
 import { COOKIE, staffFromToken } from './auth.js';
 import { hashSecret } from './security.js';
 import { adminRoutes } from './routes/admin.js';
+import { publicRoutes } from './routes/public.js';
 import * as hub from './hub.js';
 
 function ensureOwner(): void {
@@ -29,23 +30,25 @@ async function main(): Promise<void> {
   const closed = closeDanglingSessions();
   if (closed) console.log(`[startup] Closed ${closed} session(s) left open by the last shutdown.`);
 
-  const app = Fastify({ logger: { level: 'warn' }, trustProxy: true });
+  const app = Fastify({ logger: { level: 'warn' }, trustProxy: 'loopback' });
   await app.register(cookie);
-  await app.register(websocket, { options: { maxPayload: 16 * 1024 } });
+  await app.register(websocket, { options: { maxPayload: 1024 * 1024 } });
 
   app.register(async (scope) => {
     scope.get('/ws/client', { websocket: true }, (socket, request) => {
       hub.handleClientSocket(socket, request.ip);
     });
     scope.get('/ws/admin', { websocket: true }, (socket, request) => {
-      if (!staffFromToken(request.cookies[COOKIE])) {
+      const staff = staffFromToken(request.cookies[COOKIE]);
+      if (!staff) {
         socket.close(4401, 'login required');
         return;
       }
-      hub.addAdminSocket(socket);
+      hub.addAdminSocket(socket, staff);
     });
   });
 
+  await app.register(publicRoutes);
   await app.register(adminRoutes);
   app.get('/api/health', async () => ({ ok: true, time: Date.now() }));
 

@@ -24,10 +24,10 @@ export function Login({ onLogin }: { onLogin: (staff: Staff) => void }) {
 
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 ring-1 ring-zinc-200">
+      <form onSubmit={submit} className="w-full max-w-sm space-y-4 ct-card p-6">
         <div>
           <h1 className="text-xl font-semibold">CafeTime</h1>
-          <p className="text-sm text-zinc-500">Staff login</p>
+          <p className="text-sm text-zinc-600">Staff login</p>
         </div>
         <Field label="Username">
           <input className="w-full" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />

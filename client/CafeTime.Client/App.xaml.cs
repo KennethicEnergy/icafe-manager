@@ -33,6 +33,7 @@ public partial class App : Application
 
         var config = ClientConfig.Load();
         Log.Write($"Starting CafeTime client {AppInfo.Version} as {config.PcName}, server {config.ServerUrl}, testMode={config.TestMode}");
+        Theme.Apply(null, null);
         _controller = new AppController(config);
         _controller.Start();
     }

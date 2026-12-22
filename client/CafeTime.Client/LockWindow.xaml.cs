@@ -12,8 +12,6 @@ public partial class LockWindow : Window
 {
     private static readonly Regex UsernamePattern = new("^[A-Za-z0-9_]{3,20}$");
     private static readonly Regex PinPattern = new("^[0-9]{4,6}$");
-    private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71));
-    private static readonly Brush InfoBrush = new SolidColorBrush(Color.FromRgb(0x86, 0xEF, 0xAC));
     private static readonly Brush OnlineBrush = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
     private static readonly Brush OfflineBrush = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
 
@@ -64,6 +62,26 @@ public partial class LockWindow : Window
             : "Pay at the counter to load time";
     }
 
+    /// <summary>Hides sign-up when the shop turned it off.</summary>
+    public void SetRegistration(bool allowed)
+    {
+        SwitchModeButton.Visibility = allowed ? Visibility.Visible : Visibility.Collapsed;
+        if (!allowed && _registerMode) SetMode(register: false);
+    }
+
+    /// <summary>Tells customers what staff can see before they log in. Same words as dashboard/src/format.ts.</summary>
+    public void SetMonitoringNotice(bool websites, bool screen)
+    {
+        NoticeText.Text = (websites, screen) switch
+        {
+            (true, true) => "While you play, staff can see which websites are open and can view this screen. You will see a notice when they do.",
+            (true, false) => "While you play, staff can see which websites are open.",
+            (false, true) => "While you play, staff can view this screen. You will see a notice when they do.",
+            _ => "",
+        };
+        NoticeText.Visibility = NoticeText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     public void SetConnected(bool connected)
     {
         _connected = connected;
@@ -82,15 +100,15 @@ public partial class LockWindow : Window
         else _busyTimer.Stop();
     }
 
-    public void ShowError(string message) => ShowMessage(message, ErrorBrush);
+    public void ShowError(string message) => ShowMessage(message, "ErrorText");
 
-    public void ShowInfo(string message) => ShowMessage(message, InfoBrush);
+    public void ShowInfo(string message) => ShowMessage(message, "InfoText");
 
-    private void ShowMessage(string message, Brush brush)
+    private void ShowMessage(string message, string brushKey)
     {
         SetBusy(false);
         MessageText.Text = message;
-        MessageText.Foreground = brush;
+        MessageText.SetResourceReference(ForegroundProperty, brushKey);
         MessageText.Visibility = Visibility.Visible;
     }
 

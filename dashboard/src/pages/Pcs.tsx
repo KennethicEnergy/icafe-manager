@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { api, type Pc, type Staff } from '../api';
+import { useEffect, useState } from 'react';
+import type { Live } from '../useLive';
+import { api, type Pc, type Settings, type SiteVisit, type Staff } from '../api';
 import { Badge, Button, Card, ErrorText, Field, Modal } from '../components/ui';
-import { duration, timeAgo } from '../format';
+import { duration, minutesLabel, timeAgo } from '../format';
 
 function status(pc: Pc) {
   if (!pc.online) return <Badge tone="gray">Offline</Badge>;
@@ -10,7 +11,8 @@ function status(pc: Pc) {
   return <Badge tone="green">Free</Badge>;
 }
 
-export function PcsPage({ pcs, me }: { pcs: Pc[]; me: Staff }) {
+export function PcsPage({ pcs, me, live, settings }: { pcs: Pc[]; me: Staff; live: Live; settings: Settings | null }) {
+  const [viewing, setViewing] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const pc = pcs.find((p) => p.name === selected) ?? null;
 
@@ -29,7 +31,7 @@ export function PcsPage({ pcs, me }: { pcs: Pc[]; me: Staff }) {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
         {pcs.map((p) => (
           <button key={p.name} onClick={() => setSelected(p.name)} className="text-left">
-            <Card className={`h-full transition hover:ring-zinc-400 ${p.online ? '' : 'opacity-60'}`}>
+            <Card className={`h-full transition ct-hover ${p.online ? '' : 'opacity-60'}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold">{p.name}</span>
                 {status(p)}
@@ -40,9 +42,11 @@ export function PcsPage({ pcs, me }: { pcs: Pc[]; me: Staff }) {
                   <p className={`font-mono text-xl font-semibold ${p.session.remainingSec <= 60 ? 'text-red-600' : ''}`}>
                     {duration(p.session.remainingSec)}
                   </p>
+                  {p.session.site && <p className="mt-1 truncate text-xs text-zinc-600">{p.session.site}</p>}
+                  {p.viewing && <p className="mt-1 text-xs font-medium text-amber-800">Screen being viewed</p>}
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-zinc-400">
+                <p className="mt-3 text-sm text-zinc-600">
                   {!p.online ? `Seen ${timeAgo(p.lastSeenAt)}` : p.maintenance ? 'Unlocked for maintenance' : 'Waiting for a customer'}
                 </p>
               )}
@@ -50,12 +54,61 @@ export function PcsPage({ pcs, me }: { pcs: Pc[]; me: Staff }) {
           </button>
         ))}
       </div>
-      {pc && <PcActions pc={pc} me={me} onClose={() => setSelected(null)} />}
+      {pc && !viewing && (
+        <PcActions pc={pc} me={me} settings={settings} onView={() => setViewing(pc.name)} onClose={() => setSelected(null)} />
+      )}
+      {viewing && <LiveView pcName={viewing} live={live} onClose={() => setViewing(null)} />}
     </>
   );
 }
 
-function PcActions({ pc, me, onClose }: { pc: Pc; me: Staff; onClose: () => void }) {
+function LiveView({ pcName, live, onClose }: { pcName: string; live: Live; onClose: () => void }) {
+  const { watch } = live;
+  useEffect(() => {
+    watch(pcName);
+    return () => watch(null);
+  }, [pcName, watch]);
+  const user = live.pcs.find((p) => p.name === pcName)?.session?.username;
+
+  return (
+    <Modal wide title={`${pcName} live${user ? ` · ${user}` : ''}`} onClose={onClose}>
+      <div className="flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-zinc-900 text-sm text-zinc-300">
+        {live.frame ? (
+          <img src={live.frame} alt={`Screen of ${pcName}`} className="h-full w-full object-contain" />
+        ) : (
+          <p className="px-4 text-center">{live.watchError || 'Waiting for the first picture…'}</p>
+        )}
+      </div>
+      <p className="mt-3 text-sm text-zinc-600">About one picture per second. The customer sees "Staff is viewing this screen". Nothing is recorded.</p>
+    </Modal>
+  );
+}
+
+function Sites({ pcName }: { pcName: string }) {
+  const [sites, setSites] = useState<SiteVisit[]>([]);
+  useEffect(() => {
+    const load = () => api<SiteVisit[]>(`/api/pcs/${encodeURIComponent(pcName)}/sites`).then(setSites, () => undefined);
+    load();
+    const t = window.setInterval(load, 5000);
+    return () => window.clearInterval(t);
+  }, [pcName]);
+  return (
+    <section>
+      <h3 className="mb-2 text-sm font-semibold">Websites this session</h3>
+      {sites.length === 0 && <p className="text-sm text-zinc-600">None yet.</p>}
+      <ul className="space-y-1 text-sm">
+        {sites.map((s) => (
+          <li key={s.site} className="flex justify-between gap-3">
+            <span className="truncate">{s.site}</span>
+            <span className="shrink-0 text-zinc-600">{s.seconds < 60 ? 'under 1 min' : minutesLabel(Math.round(s.seconds / 60))}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function PcActions({ pc, me, settings, onView, onClose }: { pc: Pc; me: Staff; settings: Settings | null; onView: () => void; onClose: () => void }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
@@ -89,6 +142,11 @@ function PcActions({ pc, me, onClose }: { pc: Pc; me: Staff; onClose: () => void
         {pc.online && (
           <>
             <div className="grid grid-cols-2 gap-2">
+              {pc.session && settings?.liveView && (
+                <Button variant="primary" onClick={onView}>
+                  View screen
+                </Button>
+              )}
               {pc.session && (
                 <Button
                   variant="danger"
@@ -122,6 +180,7 @@ function PcActions({ pc, me, onClose }: { pc: Pc; me: Staff; onClose: () => void
           </>
         )}
 
+        {pc.session && settings?.webActivity && <Sites pcName={pc.name} />}
         {!pc.online && me.role === 'owner' && (
           <Button variant="danger" onClick={() => run('Removed', base, undefined, `Remove ${pc.name} from the list? It comes back if it connects again.`, 'DELETE')}>
             Remove from list

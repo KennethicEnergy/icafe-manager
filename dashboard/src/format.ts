@@ -40,3 +40,11 @@ export const END_REASONS: Record<string, string> = {
   banned: 'Banned',
   server_restart: 'Server restarted',
 };
+
+/** The same words the lock screen shows, so customers read one message everywhere. */
+export function monitoringNotice(s: { webActivity: boolean; liveView: boolean }): string {
+  if (s.webActivity && s.liveView) return 'While you play, staff can see which websites are open and can view this screen. You will see a notice when they do.';
+  if (s.webActivity) return 'While you play, staff can see which websites are open.';
+  if (s.liveView) return 'While you play, staff can view this screen. You will see a notice when they do.';
+  return '';
+}

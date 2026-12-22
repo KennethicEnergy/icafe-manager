@@ -3,23 +3,23 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-zinc-900 text-white hover:bg-zinc-700',
-  secondary: 'bg-white text-zinc-900 ring-1 ring-zinc-300 hover:bg-zinc-100',
-  danger: 'bg-white text-red-700 ring-1 ring-red-200 hover:bg-red-50',
-  ghost: 'text-zinc-700 hover:bg-zinc-100',
+  primary: 'ct-primary',
+  secondary: 'ct-secondary text-zinc-900',
+  danger: 'ct-secondary text-red-700',
+  ghost: 'ct-hover text-zinc-700',
 };
 
 export function Button({ variant = 'secondary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
   return (
     <button
       {...props}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition disabled:opacity-50 ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 ct-btn px-3 py-2 text-sm font-medium transition disabled:opacity-50 ${variants[variant]} ${className}`}
     />
   );
 }
 
 export function Card({ children, className = '', flush = false }: { children: ReactNode; className?: string; flush?: boolean }) {
-  return <div className={`rounded-xl bg-white ring-1 ring-zinc-200 ${flush ? '' : 'p-4'} ${className}`}>{children}</div>;
+  return <div className={`ct-card ${flush ? 'overflow-hidden' : 'p-4'} ${className}`}>{children}</div>;
 }
 
 const tones = {
@@ -34,11 +34,11 @@ export function Badge({ tone, children }: { tone: keyof typeof tones; children: 
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
       <div
-        className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl bg-white p-5 sm:max-w-lg sm:rounded-2xl"
+        className={`ct-modal max-h-[90vh] w-full overflow-y-auto rounded-t-2xl p-5 sm:rounded-2xl ${wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label={title}

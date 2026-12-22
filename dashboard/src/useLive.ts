@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Pc } from './api';
 
 export interface StaffAlert {
@@ -28,7 +28,29 @@ export function useLive(enabled: boolean) {
   const [pcs, setPcs] = useState<Pc[]>([]);
   const [connected, setConnected] = useState(false);
   const [alerts, setAlerts] = useState<StaffAlert[]>([]);
+  const [frame, setFrame] = useState<string | null>(null);
+  const [watchError, setWatchError] = useState('');
   const retry = useRef<number | undefined>(undefined);
+  const socketRef = useRef<WebSocket | null>(null);
+  const frameUrl = useRef<string | null>(null);
+
+  const showFrame = useCallback((blob: Blob | null) => {
+    if (frameUrl.current) URL.revokeObjectURL(frameUrl.current);
+    frameUrl.current = blob ? URL.createObjectURL(blob) : null;
+    setFrame(frameUrl.current);
+  }, []);
+
+  /** Ask for one PC's screen, or null to stop. */
+  const watch = useCallback(
+    (pcName: string | null) => {
+      showFrame(null);
+      setWatchError('');
+      const socket = socketRef.current;
+      if (socket?.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify(pcName ? { type: 'watch', pcName } : { type: 'unwatch' }));
+    },
+    [showFrame],
+  );
 
   useEffect(() => {
     if (!enabled) return;
@@ -38,9 +60,19 @@ export function useLive(enabled: boolean) {
     const connect = () => {
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
       socket = new WebSocket(`${scheme}://${location.host}/ws/admin`);
+      socket.binaryType = 'blob';
+      socketRef.current = socket;
       socket.onopen = () => setConnected(true);
       socket.onmessage = (event) => {
+        if (event.data instanceof Blob) {
+          showFrame(event.data.slice(0, event.data.size, 'image/jpeg'));
+          return;
+        }
         const msg = JSON.parse(event.data);
+        if (msg.type === 'watchEnded') {
+          showFrame(null);
+          setWatchError(msg.message);
+        }
         if (msg.type === 'pcs') setPcs(msg.pcs);
         if (msg.type === 'alert' && msg.kind === 'callStaff') {
           beep();
@@ -49,6 +81,8 @@ export function useLive(enabled: boolean) {
       };
       socket.onclose = (event) => {
         setConnected(false);
+        showFrame(null);
+        setWatchError('Connection to the server was lost. Close this and open it again.');
         if (event.code === 4401) window.dispatchEvent(new Event('cafetime:logout'));
         if (!stopped) retry.current = window.setTimeout(connect, 2000);
       };
@@ -59,8 +93,10 @@ export function useLive(enabled: boolean) {
       window.clearTimeout(retry.current);
       socket?.close();
     };
-  }, [enabled]);
+  }, [enabled, showFrame]);
 
   const dismiss = (id: string) => setAlerts((list) => list.filter((a) => a.id !== id));
-  return { pcs, connected, alerts, dismiss };
+  return { pcs, connected, alerts, dismiss, frame, watchError, watch };
 }
+
+export type Live = ReturnType<typeof useLive>;

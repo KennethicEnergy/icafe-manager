@@ -27,15 +27,16 @@ export function CustomersPage({ settings }: { settings: Settings }) {
         </Button>
       </div>
       <Card flush className="divide-y divide-zinc-100">
-        {list.length === 0 && <p className="p-4 text-sm text-zinc-500">No customers found.</p>}
+        {list.length === 0 && <p className="p-4 text-sm text-zinc-600">No customers found.</p>}
         {list.map((c) => (
-          <button key={c.id} onClick={() => setOpenId(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-zinc-50">
+          <button key={c.id} onClick={() => setOpenId(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left ct-hover">
             <div className="min-w-0">
               <p className="truncate font-medium">{c.username}</p>
-              <p className="text-xs text-zinc-500">Last seen {dateTime(c.lastSeenAt)}</p>
+              <p className="text-xs text-zinc-600">{c.lastSeenAt ? `Last seen ${dateTime(c.lastSeenAt)}` : `Registered ${dateTime(c.createdAt)}`}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {c.banned && <Badge tone="red">Banned</Badge>}
+              {!c.playing && !c.lastSeenAt && Date.now() - c.createdAt < 3_600_000 && <Badge tone="green">New</Badge>}
               {c.playing && <Badge tone="blue">Playing</Badge>}
               <span className="font-mono text-sm">{duration(c.balanceSec)}</span>
             </div>
@@ -158,7 +159,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
       <div className="space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-xs text-zinc-500">Time left</p>
+            <p className="text-xs text-zinc-600">Time left</p>
             <p className="font-mono text-2xl font-semibold">{duration(c.balanceSec)}</p>
           </div>
           <div className="flex gap-2">
@@ -167,7 +168,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
           </div>
         </div>
 
-        <form onSubmit={topup} className="space-y-3 rounded-xl bg-zinc-50 p-3">
+        <form onSubmit={topup} className="space-y-3 rounded-xl ct-inset p-3">
           <div className="flex gap-1 rounded-lg bg-zinc-200 p-1 text-sm">
             {(['pesos', 'minutes'] as const).map((m) => (
               <button
@@ -183,7 +184,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
           {mode === 'pesos' && (
             <div className="flex flex-wrap gap-2">
               {QUICK_PESOS.map((p) => (
-                <Button type="button" key={p} onClick={() => (setAmount(String(p)), setError(''))} className={amount === String(p) ? 'ring-2 ring-zinc-900' : ''}>
+                <Button type="button" key={p} onClick={() => (setAmount(String(p)), setError(''))} className={amount === String(p) ? 'outline-2 outline-[var(--accent)]' : ''}>
                   ₱{p}
                 </Button>
               ))}
@@ -240,7 +241,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">Recent top-ups</h3>
-          {c.topups.length === 0 && <p className="text-sm text-zinc-500">None yet.</p>}
+          {c.topups.length === 0 && <p className="text-sm text-zinc-600">None yet.</p>}
           <ul className="space-y-1 text-sm">
             {c.topups.map((t) => (
               <li key={t.id} className="flex justify-between gap-2">
@@ -259,7 +260,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">Recent sessions</h3>
-          {c.sessions.length === 0 && <p className="text-sm text-zinc-500">None yet.</p>}
+          {c.sessions.length === 0 && <p className="text-sm text-zinc-600">None yet.</p>}
           <ul className="space-y-1 text-sm">
             {c.sessions.map((s) => (
               <li key={s.id} className="flex justify-between gap-2">
