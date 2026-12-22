@@ -63,9 +63,11 @@ before(async () => {
   }
   cookie = (await call('/api/auth/login', 'POST', { username: 'owner', password: 'test-password' })).cookie;
 });
-after(() => {
+after(async () => {
+  const gone = new Promise((r) => server.on('exit', r));
   server.kill();
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  await gone;
+  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 test('settings: monitoring starts off, bad themes and colors are refused', async () => {
