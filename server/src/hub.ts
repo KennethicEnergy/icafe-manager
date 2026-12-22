@@ -4,7 +4,7 @@
  */
 import type { WebSocket } from 'ws';
 import { config } from './config.js';
-import { db, getSettings, type CustomerRow, type Settings } from './db.js';
+import { db, getSettings, transaction, type CustomerRow, type Settings } from './db.js';
 import { verifySecret, safeEqual, PC_NAME_RE } from './security.js';
 import { registerCustomer } from './customers.js';
 import type { StaffUser } from './auth.js';
@@ -100,15 +100,16 @@ function sessionForCustomer(customerId: number): ActiveSession | undefined {
   return undefined;
 }
 
-const chargeTx = db.transaction((customerId: number, sessionId: number, deltaMs: number) => {
-  const balance = getBalanceMs(customerId);
-  const charged = Math.min(deltaMs, balance);
-  if (charged > 0) {
-    db.prepare(`UPDATE customers SET balance_ms = balance_ms - ?, last_seen_at = ? WHERE id = ?`).run(charged, Date.now(), customerId);
-    db.prepare(`UPDATE sessions SET used_ms = used_ms + ? WHERE id = ?`).run(charged, sessionId);
-  }
-  return balance - charged;
-});
+const chargeTx = (customerId: number, sessionId: number, deltaMs: number): number =>
+  transaction(() => {
+    const balance = getBalanceMs(customerId);
+    const charged = Math.min(deltaMs, balance);
+    if (charged > 0) {
+      db.prepare(`UPDATE customers SET balance_ms = balance_ms - ?, last_seen_at = ? WHERE id = ?`).run(charged, Date.now(), customerId);
+      db.prepare(`UPDATE sessions SET used_ms = used_ms + ? WHERE id = ?`).run(charged, sessionId);
+    }
+    return balance - charged;
+  });
 
 /** Charge a session for the time since its last charge, only while its PC is heard from. Returns the new balance. */
 function charge(session: ActiveSession, now: number): number {

@@ -95,6 +95,9 @@
     -webkit-backdrop-filter: blur(14px);
     backdrop-filter: blur(14px);
   }
+  [data-theme="liquid-glass"] header.ct-bar, [data-theme="material"] header.ct-bar {
+    border-radius: 0 0 var(--card-radius) var(--card-radius);
+  }
   .ct-btn { border-radius: var(--control-radius); }
   .ct-primary { background: var(--accent); color: var(--on-accent); }
   .ct-primary:hover { filter: brightness(1.12); }

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import os from 'node:os';
 import { config } from '../config.js';
-import { db, getSettings, saveSettings, THEMES, type CustomerRow, type Settings } from '../db.js';
+import { db, getSettings, saveSettings, THEMES, transaction, type CustomerRow, type Settings } from '../db.js';
 import { registerCustomer } from '../customers.js';
 import { COOKIE, createStaffToken, findStaffByUsername, requireStaff, revokeStaffToken } from '../auth.js';
 import { hashSecret, verifySecret, USERNAME_RE, PIN_RE } from '../security.js';
@@ -114,7 +114,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       q
         ? db.prepare(`SELECT * FROM customers WHERE username LIKE ? ORDER BY MAX(COALESCE(last_seen_at, 0), created_at) DESC LIMIT 100`).all(`%${q}%`)
         : db.prepare(`SELECT * FROM customers ORDER BY MAX(COALESCE(last_seen_at, 0), created_at) DESC LIMIT 100`).all()
-    ) as CustomerRow[];
+    ) as unknown as CustomerRow[];
     return rows.map(publicCustomer);
   });
 
@@ -167,7 +167,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     let addedMs = addedMinutes * 60_000;
     if (addedMs < 0) addedMs = -Math.min(-addedMs, customer.balance_ms);
 
-    db.transaction(() => {
+    transaction(() => {
       db.prepare(`UPDATE customers SET balance_ms = balance_ms + ? WHERE id = ?`).run(addedMs, customerId);
       db.prepare(`INSERT INTO topups (customer_id, staff_id, pesos, added_ms, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
         customerId,
@@ -177,9 +177,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         note,
         Date.now(),
       );
-    })();
+    });
     hub.onBalanceChanged(customerId);
-    return publicCustomer(db.prepare(`SELECT * FROM customers WHERE id = ?`).get(customerId) as CustomerRow);
+    return publicCustomer(db.prepare(`SELECT * FROM customers WHERE id = ?`).get(customerId) as unknown as CustomerRow);
   });
 
   app.post<{ Params: { id: string } }>('/api/customers/:id/pin', async (request, reply) => {

@@ -99,7 +99,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
                   onChange={(e) => setPromos(promos.map((x, j) => (j === i ? { ...x, bonusMinutes: e.target.value } : x)))}
                 />
                 <span>min free</span>
-                <button type="button" className="ml-auto text-zinc-400 hover:text-red-600" onClick={() => setPromos(promos.filter((_, j) => j !== i))} aria-label="Remove promo">
+                <button type="button" className="ml-auto text-zinc-600 hover:text-red-600" onClick={() => setPromos(promos.filter((_, j) => j !== i))} aria-label="Remove promo">
                   ✕
                 </button>
               </div>
@@ -114,7 +114,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
           <input type="checkbox" className="mt-1" checked={rebootOnEnd} onChange={(e) => setRebootOnEnd(e.target.checked)} />
           <span>
             Restart the PC when a session ends
-            <span className="block text-xs text-zinc-500">On diskless PCs this wipes everything the last customer did.</span>
+            <span className="block text-xs text-zinc-600">On diskless PCs this wipes everything the last customer did.</span>
           </span>
         </label>
 
@@ -239,7 +239,7 @@ function StaffList({ me }: { me: Staff }) {
         {list.map((s) => (
           <li key={s.id} className="flex items-center justify-between py-2">
             <span>
-              {s.username} <span className="text-zinc-500">· {s.role}</span>
+              {s.username} <span className="text-zinc-600">· {s.role}</span>
             </span>
             {s.id !== me.id && (
               <button

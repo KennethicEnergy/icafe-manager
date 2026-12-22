@@ -30,12 +30,12 @@ export function CustomersPage({ settings }: { settings: Settings }) {
         </Button>
       </div>
       <Card flush className="divide-y divide-zinc-100">
-        {list.length === 0 && <p className="p-4 text-sm text-zinc-500">No customers found.</p>}
+        {list.length === 0 && <p className="p-4 text-sm text-zinc-600">No customers found.</p>}
         {list.map((c) => (
           <button key={c.id} onClick={() => setOpenId(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left ct-hover">
             <div className="min-w-0">
               <p className="truncate font-medium">{c.username}</p>
-              <p className="text-xs text-zinc-500">{c.lastSeenAt ? `Last seen ${dateTime(c.lastSeenAt)}` : `Registered ${dateTime(c.createdAt)}`}</p>
+              <p className="text-xs text-zinc-600">{c.lastSeenAt ? `Last seen ${dateTime(c.lastSeenAt)}` : `Registered ${dateTime(c.createdAt)}`}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {c.banned && <Badge tone="red">Banned</Badge>}
@@ -163,7 +163,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
       <div className="space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-xs text-zinc-500">Time left</p>
+            <p className="text-xs text-zinc-600">Time left</p>
             <p className="font-mono text-2xl font-semibold">{duration(c.balanceSec)}</p>
           </div>
           <div className="flex gap-2">
@@ -245,7 +245,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">Recent top-ups</h3>
-          {c.topups.length === 0 && <p className="text-sm text-zinc-500">None yet.</p>}
+          {c.topups.length === 0 && <p className="text-sm text-zinc-600">None yet.</p>}
           <ul className="space-y-1 text-sm">
             {c.topups.map((t) => (
               <li key={t.id} className="flex justify-between gap-2">
@@ -264,7 +264,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">Recent sessions</h3>
-          {c.sessions.length === 0 && <p className="text-sm text-zinc-500">None yet.</p>}
+          {c.sessions.length === 0 && <p className="text-sm text-zinc-600">None yet.</p>}
           <ul className="space-y-1 text-sm">
             {c.sessions.map((s) => (
               <li key={s.id} className="flex justify-between gap-2">

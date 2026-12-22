@@ -46,7 +46,7 @@ export function PcsPage({ pcs, me, live, settings }: { pcs: Pc[]; me: Staff; liv
                   {p.viewing && <p className="mt-1 text-xs font-medium text-amber-800">Screen being viewed</p>}
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-zinc-400">
+                <p className="mt-3 text-sm text-zinc-600">
                   {!p.online ? `Seen ${timeAgo(p.lastSeenAt)}` : p.maintenance ? 'Unlocked for maintenance' : 'Waiting for a customer'}
                 </p>
               )}

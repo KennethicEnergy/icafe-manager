@@ -150,7 +150,7 @@ internal static class Theme
         return Color.FromRgb(Channel(a.R, b.R), Channel(a.G, b.G), Channel(a.B, b.B));
     }
 
-    /// <summary>Black or white, whichever reads better on the color.</summary>
+    /// <summary>White where it reads well on the color, otherwise black.</summary>
     private static Color TextOn(Color c)
     {
         static double Lin(byte v)
@@ -159,6 +159,6 @@ internal static class Theme
             return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
         }
         var lum = 0.2126 * Lin(c.R) + 0.7152 * Lin(c.G) + 0.0722 * Lin(c.B);
-        return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.05 ? Colors.White : Colors.Black;
+        return 1.05 / (lum + 0.05) >= 4 ? Colors.White : Colors.Black;
     }
 }

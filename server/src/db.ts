@@ -1,4 +1,5 @@
-import Database from 'better-sqlite3';
+// SQLite built into Node (22.16+), so installing on Windows never needs a compiler.
+import { backup, DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
@@ -69,9 +70,21 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });
-export const db = new Database(path.join(config.dataDir, 'cafetime.db'));
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+export const db = new DatabaseSync(path.join(config.dataDir, 'cafetime.db'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+/** Run all of fn's writes or none of them. fn must not be async. */
+export function transaction<T>(fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS staff (
@@ -151,9 +164,9 @@ export function saveSettings(settings: Settings): void {
 /** Close sessions left open by a crash or restart. Time was already charged up to the last tick. */
 export function closeDanglingSessions(): number {
   db.prepare(`UPDATE screen_views SET ended_at = started_at WHERE ended_at IS NULL`).run();
-  return db
-    .prepare(`UPDATE sessions SET ended_at = ?, end_reason = 'server_restart' WHERE ended_at IS NULL`)
-    .run(Date.now()).changes;
+  return Number(
+    db.prepare(`UPDATE sessions SET ended_at = ?, end_reason = 'server_restart' WHERE ended_at IS NULL`).run(Date.now()).changes,
+  );
 }
 
 const BACKUPS_TO_KEEP = 14;
@@ -163,7 +176,7 @@ export async function backupDatabase(): Promise<string> {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const file = path.join(dir, `cafetime-${stamp}.db`);
-  await db.backup(file);
+  await backup(db, file);
   const old = fs
     .readdirSync(dir)
     .filter((f) => f.startsWith('cafetime-') && f.endsWith('.db'))

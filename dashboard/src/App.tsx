@@ -66,7 +66,7 @@ export default function App() {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-base font-semibold">{settings?.shopName ?? 'CafeTime'}</h1>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-600">
               {live.connected ? `${busy} in use · ${online} online` : 'Reconnecting…'} · {me.username}
             </p>
           </div>
@@ -112,7 +112,7 @@ export default function App() {
 
       <nav className="fixed inset-x-0 bottom-0 z-40 grid ct-bar grid-cols-4 border-t pb-[env(safe-area-inset-bottom)] sm:hidden">
         {TABS.map((t) => (
-          <a key={t.id} href={`#${t.id}`} className={`py-3 text-center text-sm font-medium ${tab === t.id ? 'text-zinc-900' : 'text-zinc-500'}`}>
+          <a key={t.id} href={`#${t.id}`} className={`py-3 text-center text-sm font-medium ${tab === t.id ? 'text-zinc-900' : 'text-zinc-600'}`}>
             {t.label}
           </a>
         ))}

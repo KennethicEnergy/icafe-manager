@@ -13,5 +13,5 @@ export function registerCustomer(username: string, pin: string): RegisterResult 
   const id = db
     .prepare(`INSERT INTO customers (username, pin_hash, created_at) VALUES (?, ?, ?)`)
     .run(username, hashSecret(pin), Date.now()).lastInsertRowid;
-  return { ok: true, customer: db.prepare(`SELECT * FROM customers WHERE id = ?`).get(id) as CustomerRow };
+  return { ok: true, customer: db.prepare(`SELECT * FROM customers WHERE id = ?`).get(id) as unknown as CustomerRow };
 }

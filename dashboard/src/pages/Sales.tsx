@@ -6,7 +6,7 @@ import { dateTime, minutesLabel, pesos } from '../format';
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <Card>
-      <p className="text-xs text-zinc-500">{label}</p>
+      <p className="text-xs text-zinc-600">{label}</p>
       <p className="mt-1 text-2xl font-semibold">{value}</p>
     </Card>
   );
@@ -37,7 +37,7 @@ export function SalesPage() {
 
       <Card>
         <h2 className="mb-3 text-sm font-semibold">Last 30 days</h2>
-        {data.days.length === 0 && <p className="text-sm text-zinc-500">No sales yet.</p>}
+        {data.days.length === 0 && <p className="text-sm text-zinc-600">No sales yet.</p>}
         <ul className="space-y-2">
           {data.days.map((d) => (
             <li key={d.day} className="grid grid-cols-[5.5rem_1fr_4.5rem] items-center gap-3 text-sm">
@@ -58,14 +58,14 @@ export function SalesPage() {
             <li key={t.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
               <span className="min-w-0">
                 <span className="font-medium">{t.customer}</span>
-                <span className="block truncate text-xs text-zinc-500">
+                <span className="block truncate text-xs text-zinc-600">
                   {dateTime(t.createdAt)} · by {t.staff ?? '—'}
                   {t.note ? ` · ${t.note}` : ''}
                 </span>
               </span>
               <span className="shrink-0 text-right">
                 {t.pesos > 0 ? pesos(t.pesos) : 'No charge'}
-                <span className="block text-xs text-zinc-500">{minutesLabel(Math.round(t.addedSec / 60))}</span>
+                <span className="block text-xs text-zinc-600">{minutesLabel(Math.round(t.addedSec / 60))}</span>
               </span>
             </li>
           ))}
