@@ -40,14 +40,18 @@ if (-not (Test-Path $envFile)) {
         "OWNER_PASSWORD='$Password'", "DASHBOARD_DIR=../dashboard/dist") | Set-Content $envFile -Encoding ASCII
 }
 
-Write-Host "`nBuilding the dashboard..."
-Invoke-Npm (Join-Path $PSScriptRoot 'dashboard') @('install', '--no-fund', '--no-audit')
-Invoke-Npm (Join-Path $PSScriptRoot 'dashboard') @('run', 'build')
-Write-Host "`nBuilding the server..."
-# The running server can keep files open, so stop it before replacing them.
-Stop-ScheduledTask -TaskName 'CafeTime Server' -ErrorAction SilentlyContinue
-Invoke-Npm $server @('install', '--no-fund', '--no-audit')
-Invoke-Npm $server @('run', 'build')
+# CafeTime.zip comes already built. Only the source code from GitHub (which has server\src) is built here.
+if (Test-Path (Join-Path $server 'src')) {
+    Write-Host "`nBuilding the dashboard (this can take several minutes)..."
+    Invoke-Npm (Join-Path $PSScriptRoot 'dashboard') @('install', '--no-fund', '--no-audit')
+    Invoke-Npm (Join-Path $PSScriptRoot 'dashboard') @('run', 'build')
+    Write-Host "`nBuilding the server..."
+    # The running server can keep files open, so stop it before replacing them.
+    Stop-ScheduledTask -TaskName 'CafeTime Server' -ErrorAction SilentlyContinue
+    Invoke-Npm $server @('install', '--no-fund', '--no-audit')
+    Invoke-Npm $server @('run', 'build')
+}
+Write-Host "`nStarting the server..."
 & (Join-Path $server 'install-service.ps1')
 
 # The first login is saved in the database now, so the password does not need to stay in a file.

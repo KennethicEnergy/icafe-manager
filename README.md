@@ -71,7 +71,7 @@ Download **[CafeTime.zip](https://github.com/KennethicEnergy/icafe-manager/relea
 
 1. Install the current Node.js LTS (22.16 or newer) from nodejs.org.
 2. Give this PC a fixed address (Windows network settings, or reserve it in the router).
-3. Double-click `setup.cmd`. It asks for the super admin login, makes a random client key, builds everything, starts the server with Windows and opens port 4000 to the shop network.
+3. Double-click `setup.cmd`. It asks for the super admin login, makes a random client key, starts the server with Windows and opens port 4000 to the shop network.
 4. Open the dashboard address it prints and log in.
 
 `setup.cmd` also writes `config.json`, next to it and inside `RentalPC`, so that folder is ready to copy to every rental PC. Keep both private: they hold the client key.

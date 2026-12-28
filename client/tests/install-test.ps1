@@ -14,7 +14,11 @@ function WaitFor([scriptblock] $Check, [int] $Seconds, [string] $What) {
 }
 
 # --- server
+Assert (-not (Test-Path "$root\server\src")) 'the ZIP comes already built'
+$start = Get-Date
 & "$root\setup.ps1" -Username 'ken' -Password 'install-day-1#x'
+$took = [int]((Get-Date) - $start).TotalSeconds
+Assert ($took -lt 60) "setup has nothing to download or build ($took s)"
 $login = @{ username = 'ken'; password = 'install-day-1#x' } | ConvertTo-Json
 Invoke-RestMethod http://127.0.0.1:4000/api/auth/login -Method Post -Body $login -ContentType application/json -SessionVariable web | Out-Null
 Assert ((Invoke-WebRequest http://127.0.0.1:4000/ -UseBasicParsing).Content -match '<div id="root">') 'dashboard is served'
