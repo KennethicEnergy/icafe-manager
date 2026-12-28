@@ -28,23 +28,29 @@ jobs:
         with:
           name: CafeTimeClient
           path: publish/
-      # One ZIP with everything: the server, and the RentalPC folder that goes to every rental PC.
-      - name: Make CafeTime.zip
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory CafeTime | Out-Null
-          git archive --format=tar -o src.tar HEAD server dashboard setup.cmd setup.ps1 README.md
-          tar -xf src.tar -C CafeTime
-          Remove-Item CafeTime/server/tests -Recurse -Force
-          Copy-Item "client/START HERE.txt" CafeTime/
-          Copy-Item publish CafeTime/RentalPC -Recurse
-          Compress-Archive CafeTime CafeTime.zip
-          Get-ChildItem CafeTime, CafeTime/RentalPC, CafeTime.zip | Format-Table Name, Length
-
-      # Try the real exe against the real server, like a customer would. After the upload, so its test config never ships.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # One ZIP with everything already built: the server, the dashboard, and the RentalPC folder for every rental PC.
+      # Setup on the shop's PC then has nothing to download or build.
+      - name: Make CafeTime.zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory CafeTime/server, CafeTime/dashboard | Out-Null
+          Push-Location dashboard; npm ci --no-audit --no-fund; npm run build; Pop-Location
+          Push-Location server; npm ci --no-audit --no-fund; npm run build; Pop-Location
+          Copy-Item dashboard/dist CafeTime/dashboard/dist -Recurse
+          Copy-Item server/dist CafeTime/server/dist -Recurse
+          Copy-Item server/package.json, server/package-lock.json, server/.env.example, server/install-service.ps1 CafeTime/server/
+          Push-Location CafeTime/server; npm ci --omit=dev --no-audit --no-fund; Pop-Location
+          Copy-Item setup.cmd, setup.ps1, README.md, "client/START HERE.txt" CafeTime/
+          Copy-Item publish CafeTime/RentalPC -Recurse
+          Compress-Archive CafeTime CafeTime.zip
+          Get-ChildItem CafeTime, CafeTime/server, CafeTime/RentalPC, CafeTime.zip | Format-Table Name, Length
+
+      # Try the real exe against the real server, like a customer would. After the upload, so its test config never ships.
       - name: Build and test the server
         working-directory: server
         run: npm ci && npm run build && npm test
