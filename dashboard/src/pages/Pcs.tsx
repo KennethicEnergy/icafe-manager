@@ -16,6 +16,14 @@ export function PcsPage({ pcs, me, live, settings }: { pcs: Pc[]; me: Staff; liv
   const [selected, setSelected] = useState<string | null>(null);
   const pc = pcs.find((p) => p.name === selected) ?? null;
 
+  const [notice, setNotice] = useState('');
+  const playing = pcs.filter((p) => p.session).length;
+  const endAll = async () => {
+    if (!window.confirm(`End all ${playing} session${playing === 1 ? '' : 's'} now? Everyone's unused time is saved. Use this for a brownout, no internet, or closing.`)) return;
+    setNotice('');
+    await api('/api/sessions/end-all', { method: 'POST' }).catch((e) => setNotice(e.message));
+  };
+
   if (pcs.length === 0) {
     return (
       <Card>
@@ -28,6 +36,12 @@ export function PcsPage({ pcs, me, live, settings }: { pcs: Pc[]; me: Staff; liv
 
   return (
     <>
+      {playing > 0 && (
+        <div className="mb-3 flex items-center justify-end gap-3">
+          {notice && <span className="text-sm text-red-700">{notice}</span>}
+          <Button onClick={endAll}>End all sessions</Button>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
         {pcs.map((p) => (
           <button key={p.name} onClick={() => setSelected(p.name)} className="text-left">

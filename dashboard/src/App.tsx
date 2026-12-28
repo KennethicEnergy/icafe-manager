@@ -7,6 +7,7 @@ import { PcsPage } from './pages/Pcs';
 import { CustomersPage } from './pages/Customers';
 import { SalesPage } from './pages/Sales';
 import { SettingsPage } from './pages/Settings';
+import { InterruptionBanner } from './components/InterruptionBanner';
 import { ActivityPage } from './pages/Activity';
 
 type Tab = 'pcs' | 'customers' | 'sales' | 'activity' | 'settings';
@@ -28,6 +29,7 @@ export default function App() {
   const [me, setMe] = useState<Staff | null | undefined>(undefined);
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [dismissed, setDismissed] = useState(0);
   const live = useLive(Boolean(me));
 
   useEffect(() => {
@@ -104,6 +106,10 @@ export default function App() {
             </div>
           ))}
         </div>
+      )}
+
+      {live.interruption && live.interruption.startedAt !== dismissed && (
+        <InterruptionBanner event={live.interruption} onDismiss={() => setDismissed(live.interruption!.startedAt)} />
       )}
 
       <main className="px-4 pt-4">

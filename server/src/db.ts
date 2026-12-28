@@ -190,12 +190,22 @@ export function saveSettings(settings: Settings): void {
   );
 }
 
-/** Close sessions left open by a crash or restart. Time was already charged up to the last tick. */
-export function closeDanglingSessions(): number {
+export interface OpenSession {
+  id: number;
+  customer_id: number;
+  username: string;
+  pc_name: string;
+  started_at: number;
+}
+
+/** Sessions that were running when the server stopped. Time was already charged up to the last second. */
+export function openSessions(): OpenSession[] {
   db.prepare(`UPDATE screen_views SET ended_at = started_at WHERE ended_at IS NULL`).run();
-  return Number(
-    db.prepare(`UPDATE sessions SET ended_at = ?, end_reason = 'server_restart' WHERE ended_at IS NULL`).run(Date.now()).changes,
-  );
+  return db
+    .prepare(
+      `SELECT s.id, s.customer_id, c.username, s.pc_name, s.started_at FROM sessions s JOIN customers c ON c.id = s.customer_id WHERE s.ended_at IS NULL`,
+    )
+    .all() as unknown as OpenSession[];
 }
 
 const BACKUPS_TO_KEEP = 14;

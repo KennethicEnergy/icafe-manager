@@ -4,7 +4,8 @@ import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';
 import { config } from './config.js';
-import { backupDatabase, closeDanglingSessions, db } from './db.js';
+import { backupDatabase, db } from './db.js';
+import { logActivity } from './activity.js';
 import { COOKIE, staffFromToken } from './auth.js';
 import { hashSecret } from './security.js';
 import { adminRoutes } from './routes/admin.js';
@@ -30,8 +31,8 @@ function ensureOwner(): void {
 
 async function main(): Promise<void> {
   ensureOwner();
-  const closed = closeDanglingSessions();
-  if (closed) console.log(`[startup] Closed ${closed} session(s) left open by the last shutdown.`);
+  const open = hub.prepareResume();
+  logActivity(null, 'server_start', open ? `${open} session(s) were running when it stopped` : '');
 
   const app = Fastify({ logger: { level: 'warn' }, trustProxy: 'loopback' });
   await app.register(cookie);

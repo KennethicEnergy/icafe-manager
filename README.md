@@ -125,6 +125,14 @@ The **Activity** page logs unlocks, free minutes (and refused ones), PIN resets,
 
 **The limit of this:** anyone with an administrator login on the server PC can change its files, including the database. Keep that login to yourself.
 
+## Brownouts and interruptions
+
+- **All PCs go silent together:** the dashboard shows who was playing, where, and their time left. Timers stop within 15 seconds. After power returns, customers log in again with their PIN.
+- **Server restart or network drop under a minute:** sessions carry on and the gap is not charged. Longer than that, PCs lock and unused time is saved.
+- **End all sessions** (PCs page) saves everyone's time at once, for an announced brownout, an internet outage or closing.
+
+Put the server, router, modem and switch on a UPS. With a USB UPS, let Windows shut the server down at low battery (power options, critical battery action).
+
 ## Themes
 
 **Settings → Theme**: Classic, Liquid glass or Material, plus an optional shop color. It changes the lock screens, the notch and the dashboard as soon as you save.

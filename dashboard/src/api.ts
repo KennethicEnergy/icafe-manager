@@ -63,6 +63,13 @@ export interface SiteVisit {
   lastAt: number;
 }
 
+export interface Interruption {
+  startedAt: number;
+  endedAt: number | null;
+  pcs: number;
+  customers: { pcName: string; username: string; remainingSec: number }[];
+}
+
 export interface CashCount {
   id: number;
   staff: string;
