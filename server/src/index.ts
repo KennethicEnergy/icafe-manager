@@ -17,12 +17,15 @@ function ensureOwner(): void {
   if (!config.ownerUsername || config.ownerPassword.length < 8) {
     throw new Error('No staff accounts yet. Set OWNER_USERNAME and OWNER_PASSWORD (8+ characters) in .env and start again.');
   }
+  if (config.ownerPassword === 'change-this-password') {
+    throw new Error('OWNER_PASSWORD in .env is still the example value. Set your own (8+ characters) and start again.');
+  }
   db.prepare(`INSERT INTO staff (username, password_hash, role, created_at) VALUES (?, ?, 'owner', ?)`).run(
     config.ownerUsername,
     hashSecret(config.ownerPassword),
     Date.now(),
   );
-  console.log(`[setup] Created owner account "${config.ownerUsername}". Change its password from the dashboard.`);
+  console.log(`[setup] Created super admin account "${config.ownerUsername}". Change its password from the dashboard.`);
 }
 
 async function main(): Promise<void> {

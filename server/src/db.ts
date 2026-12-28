@@ -52,6 +52,8 @@ export interface Settings {
   webActivity: boolean;
   /** Let staff view a PC's screen during a session. The customer's notch says so while it happens. */
   liveView: boolean;
+  /** Free minutes each admin may give per day. The super admin has no limit. */
+  freeMinutesPerDay: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   allowRegistration: true,
   webActivity: false,
   liveView: false,
+  freeMinutesPerDay: 30,
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -143,11 +146,37 @@ CREATE TABLE IF NOT EXISTS screen_views (
   started_at INTEGER NOT NULL,
   ended_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  staff_name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cash_counts (
+  id INTEGER PRIMARY KEY,
+  staff_name TEXT NOT NULL,
+  since INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  expected REAL NOT NULL,
+  counted REAL NOT NULL,
+  note TEXT
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
 `);
+
+// v1.2: top-ups keep the name of who made them, even after that account is removed.
+const topupColumns = db.prepare(`PRAGMA table_info(topups)`).all() as unknown as { name: string }[];
+if (!topupColumns.some((c) => c.name === 'staff_name')) {
+  db.exec(`
+    ALTER TABLE topups ADD COLUMN staff_name TEXT;
+    UPDATE topups SET staff_name = (SELECT username FROM staff WHERE staff.id = topups.staff_id);
+  `);
+}
 
 export function getSettings(): Settings {
   const row = db.prepare(`SELECT value FROM settings WHERE key = 'main'`).get() as { value: string } | undefined;

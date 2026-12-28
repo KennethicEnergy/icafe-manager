@@ -8,6 +8,7 @@ import { db, getSettings, transaction, type CustomerRow, type Settings } from '.
 import { verifySecret, safeEqual, PC_NAME_RE } from './security.js';
 import { registerCustomer } from './customers.js';
 import type { StaffUser } from './auth.js';
+import { logActivity } from './activity.js';
 
 /** Stop charging a session when its PC has been silent this long. */
 const HEARTBEAT_GRACE_MS = 15_000;
@@ -34,7 +35,9 @@ interface PcConn {
   ip: string;
   version: string;
   lastHeartbeat: number;
-  maintenance: boolean;
+  /** When a maintenance unlock runs out, or null while locked or in use. */
+  unlockedUntil: number | null;
+  lastPingAt: number;
   lastCallStaff: number;
 }
 
@@ -63,6 +66,7 @@ export interface PcSnapshot {
   ip: string | null;
   version: string | null;
   maintenance: boolean;
+  unlockedUntil: number | null;
   lastSeenAt: number;
   viewing: boolean;
   session: { customerId: number; username: string; startedAt: number; remainingSec: number; site: string | null } | null;
@@ -178,7 +182,8 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
         ip,
         version: String(msg.version ?? '?').slice(0, 20),
         lastHeartbeat: now,
-        maintenance: false,
+        unlockedUntil: null,
+        lastPingAt: 0,
         lastCallStaff: 0,
       };
       conns.set(pcName, conn);
@@ -251,7 +256,7 @@ function handleRegister(conn: PcConn, username: string, pin: string): void {
 function handleLogin(conn: PcConn, username: string, pin: string): void {
   const fail = (message: string) => send(conn.socket, { type: 'loginError', message });
   if (active.has(conn.name)) return fail('This PC already has a session.');
-  if (conn.maintenance) return fail('This PC is in maintenance mode.');
+  if (conn.unlockedUntil !== null) return fail('This PC is in maintenance mode.');
   const customer = getCustomerByName(username);
   if (!customer) return fail('Wrong username or PIN.');
   if (customer.banned) return fail('This account is banned. Talk to the staff.');
@@ -324,6 +329,17 @@ export function startClock(): NodeJS.Timeout {
         send(conn.socket, { type: 'time', remainingSec: Math.floor(balance / 1000) });
       }
     }
+    for (const conn of conns.values()) {
+      if (conn.unlockedUntil === null) continue;
+      if (now >= conn.unlockedUntil) {
+        logActivity(null, 'auto_lock', conn.name);
+        relock(conn);
+      } else if (now - conn.lastPingAt >= TIME_PUSH_MS) {
+        // An unlocked PC that stops hearing from us locks itself, so pulling the cable does not keep it open.
+        conn.lastPingAt = now;
+        send(conn.socket, { type: 'ping' });
+      }
+    }
     if (now - lastBroadcast >= 2_000) broadcastSnapshot();
   }, 1_000);
 }
@@ -343,7 +359,8 @@ export function snapshot(): PcSnapshot[] {
         online: conn !== undefined,
         ip: conn?.ip ?? null,
         version: conn?.version ?? null,
-        maintenance: conn?.maintenance ?? false,
+        maintenance: conn !== undefined && conn.unlockedUntil !== null,
+        unlockedUntil: conn?.unlockedUntil ?? null,
         viewing: [...watches.values()].some((w) => w.pcName === row.name),
         lastSeenAt: row.last_seen_at,
         session: session
@@ -412,6 +429,7 @@ function startWatch(socket: WebSocket, staff: StaffUser, pcName: string): void {
       .prepare(`INSERT INTO screen_views (staff_name, pc_name, customer_name, started_at) VALUES (?, ?, ?, ?)`)
       .run(staff.username, pcName, session.username, Date.now()).lastInsertRowid,
   );
+  logActivity(staff, 'view_screen', describe(pcName));
   watches.set(socket, { pcName, viewId });
   sendToPc(pcName, { type: 'watch', on: true });
   broadcastSnapshot();
@@ -502,34 +520,48 @@ export function messagePc(pcName: string, text: string): boolean {
   return sendToPc(pcName, { type: 'message', text });
 }
 
-export function commandPc(pcName: string, action: PcAction): string | null {
+function relock(conn: PcConn): void {
+  conn.unlockedUntil = null;
+  send(conn.socket, { type: 'maintenance', on: false });
+  broadcastSnapshot();
+}
+
+export function commandPc(pcName: string, action: PcAction, staff: StaffUser): string | null {
   const conn = conns.get(pcName);
   if (!conn) return 'That PC is offline.';
   switch (action) {
     case 'restart':
     case 'shutdown':
+      logActivity(staff, action, describe(pcName));
       endSession(pcName, 'staff', { reboot: false });
       send(conn.socket, { type: 'command', action });
       return null;
-    case 'unlock':
+    case 'unlock': {
       if (active.has(pcName)) return 'End the customer session first.';
-      conn.maintenance = true;
+      const ms = staff.role === 'owner' ? config.ownerUnlockMs : config.staffUnlockMs;
+      conn.unlockedUntil = Date.now() + ms;
+      conn.lastPingAt = Date.now();
+      logActivity(staff, 'unlock', `${pcName} for ${Math.round(ms / 60_000)} min`);
       send(conn.socket, { type: 'maintenance', on: true });
       broadcastSnapshot();
       return null;
+    }
     case 'lock':
-      if (active.has(pcName)) {
-        endSession(pcName, 'staff');
-        return null;
-      }
-      conn.maintenance = false;
-      send(conn.socket, { type: 'maintenance', on: false });
-      broadcastSnapshot();
+      logActivity(staff, 'lock', describe(pcName));
+      if (active.has(pcName)) endSession(pcName, 'staff');
+      else relock(conn);
       return null;
   }
 }
 
-export function endSessionByStaff(pcName: string): boolean {
+/** "PC03 (juan23)" while someone is playing, otherwise just the PC. */
+function describe(pcName: string): string {
+  const session = active.get(pcName);
+  return session ? `${pcName} (${session.username})` : pcName;
+}
+
+export function endSessionByStaff(pcName: string, staff: StaffUser): boolean {
+  if (active.has(pcName)) logActivity(staff, 'end_session', describe(pcName));
   return endSession(pcName, 'staff', { message: 'Your session was ended by the staff. Unused time is saved.' });
 }
 

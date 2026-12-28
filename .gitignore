@@ -6,3 +6,4 @@ client/**/bin/
 client/**/obj/
 publish/
 *.log
+/config.json

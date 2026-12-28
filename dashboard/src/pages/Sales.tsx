@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Summary } from '../api';
 import { Card, ErrorText } from '../components/ui';
+import { CashCard } from '../components/CashCard';
 import { dateTime, minutesLabel, pesos } from '../format';
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -34,6 +35,8 @@ export function SalesPage() {
         <Stat label="Sessions today" value={String(data.today.sessions)} />
         <Stat label="Hours played today" value={data.today.hours.toFixed(1)} />
       </div>
+
+      <CashCard />
 
       <Card>
         <h2 className="mb-3 text-sm font-semibold">Last 30 days</h2>

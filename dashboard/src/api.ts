@@ -2,6 +2,8 @@ import type { Theme } from './theme';
 
 export type Role = 'owner' | 'staff';
 
+export const ROLE_NAMES: Record<Role, string> = { owner: 'Super admin', staff: 'Admin' };
+
 export interface Staff {
   id: number;
   username: string;
@@ -14,6 +16,7 @@ export interface Pc {
   ip: string | null;
   version: string | null;
   maintenance: boolean;
+  unlockedUntil: number | null;
   lastSeenAt: number;
   viewing: boolean;
   session: { customerId: number; username: string; startedAt: number; remainingSec: number; site: string | null } | null;
@@ -49,6 +52,7 @@ export interface Settings {
   allowRegistration: boolean;
   webActivity: boolean;
   liveView: boolean;
+  freeMinutesPerDay: number;
 }
 
 export type PublicShop = Pick<Settings, 'shopName' | 'theme' | 'accent'>;
@@ -57,6 +61,25 @@ export interface SiteVisit {
   site: string;
   seconds: number;
   lastAt: number;
+}
+
+export interface CashCount {
+  id: number;
+  staff: string;
+  since: number;
+  createdAt: number;
+  expected: number;
+  counted: number;
+  note: string | null;
+}
+
+export interface ActivityEvent {
+  id: number;
+  at: number;
+  staff: string;
+  role: string;
+  action: string;
+  detail: string;
 }
 
 export interface ScreenView {

@@ -40,13 +40,13 @@ async function socket(url, headers) {
 }
 async function pc(name) {
   const ws = await socket('/ws/client');
-  ws.json({ type: 'hello', pcName: name, key: 'test-key', version: 'test' });
+  ws.json({ type: 'hello', pcName: name, key: 'test-client-key', version: 'test' });
   await wait(100);
   return ws;
 }
 async function customer(username, minutes) {
   const c = await call('/api/customers', 'POST', { username, pin: '1234' });
-  if (minutes) await call(`/api/customers/${c.body.id}/topup`, 'POST', { minutes });
+  if (minutes) await call(`/api/customers/${c.body.id}/topup`, 'POST', { minutes, note: 'test' });
   return c.body.id;
 }
 const pcRow = async (name) => (await call('/api/pcs')).body.find((p) => p.name === name);
@@ -55,7 +55,7 @@ const JPEG = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
 before(async () => {
   server = spawn('node', ['dist/index.js'], {
     cwd: root,
-    env: { ...process.env, PORT, CLIENT_KEY: 'test-key', DATA_DIR: dataDir, OWNER_USERNAME: 'owner', OWNER_PASSWORD: 'test-password' },
+    env: { ...process.env, PORT, CLIENT_KEY: 'test-client-key', DATA_DIR: dataDir, OWNER_USERNAME: 'owner', OWNER_PASSWORD: 'test-password', STAFF_UNLOCK_MINUTES: '0.05', OWNER_UNLOCK_MINUTES: '60' },
     stdio: 'inherit',
   });
   for (let i = 0; i < 50; i++) {
@@ -195,4 +195,104 @@ test('removed staff lose open dashboards; staff cannot change settings or read t
   const id = (await call('/api/staff')).body.find((s) => s.username === 'joy').id;
   await call(`/api/staff/${id}`, 'DELETE');
   assert.equal(await closed, 4401);
+});
+
+const activity = async () => (await call('/api/activity')).body.events;
+async function admin(username) {
+  await call('/api/staff', 'POST', { username, password: 'password123', role: 'staff' });
+  return (await call('/api/auth/login', 'POST', { username, password: 'password123' }, '')).cookie;
+}
+
+test('admins: free minutes need a reason and stop at the daily limit', async () => {
+  const bro = await admin('bro');
+  const id = await customer('freebie');
+  const give = (minutes, note, who = bro) => call(`/api/customers/${id}/topup`, 'POST', { minutes, note }, who);
+  assert.equal((await give(10, '')).status, 400);
+  assert.equal((await call(`/api/customers/${id}/topup`, 'POST', { pesos: 1, minutes: 600, note: 'x' }, bro)).status, 400);
+  assert.equal((await give(20, 'PC froze')).status, 200);
+  assert.equal((await give(-20, 'undo')).status, 200); // taking it back does not reset the limit
+  const refused = await give(11, 'more');
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error, /10 more free min/);
+  assert.equal((await give(10, 'rest')).status, 200);
+  assert.equal((await give(1, 'over')).status, 403);
+  assert.equal((await give(120, 'owner gift', cookie)).status, 200);
+  const log = (await call('/api/activity')).body;
+  assert.deepEqual(log.freeToday.find((f) => f.staff === 'bro').minutes, 30);
+  assert.ok(log.events.some((e) => e.action === 'free_minutes_refused' && e.staff === 'bro'));
+});
+
+test('admins cannot see the activity log or change the limit', async () => {
+  const c = await admin('nosy');
+  assert.equal((await call('/api/activity', 'GET', undefined, c)).status, 403);
+  assert.equal((await call('/api/settings', 'PUT', { freeMinutesPerDay: 999 }, c)).status, 403);
+  assert.equal((await call('/api/settings', 'PUT', { freeMinutesPerDay: 0 })).status, 200);
+  const id = await customer('nobody');
+  assert.equal((await call(`/api/customers/${id}/topup`, 'POST', { minutes: 1, note: 'x' }, c)).status, 403);
+  await call('/api/settings', 'PUT', { freeMinutesPerDay: 30 });
+});
+
+test('maintenance unlock is logged, locks itself again, and keeps the PC informed', async () => {
+  const c = await admin('fixer');
+  const p = await pc('T5');
+  assert.equal((await call('/api/pcs/T5/command', 'POST', { action: 'unlock' }, c)).status, 200);
+  await wait(100);
+  assert.equal(p.last('maintenance').on, true);
+  assert.ok((await pcRow('T5')).unlockedUntil > Date.now());
+  await wait(4500); // 0.05 min = 3 s
+  assert.equal(p.last('maintenance').on, false);
+  assert.equal((await pcRow('T5')).maintenance, false);
+  const mine = (await activity()).filter((e) => e.detail.startsWith('T5'));
+  assert.deepEqual(mine.map((e) => [e.action, e.staff]), [['auto_lock', 'CafeTime'], ['unlock', 'fixer']]);
+  await call('/api/pcs/T5/command', 'POST', { action: 'unlock' });
+  await wait(6500);
+  assert.equal((await pcRow('T5')).maintenance, true); // the super admin gets longer
+  assert.ok(p.last('ping'));
+  p.close();
+});
+
+test('PIN resets, bans, settings and account changes are logged', async () => {
+  const id = await customer('logged');
+  await call(`/api/customers/${id}/pin`, 'POST', { pin: '9999' });
+  await call(`/api/customers/${id}/ban`, 'POST', { banned: true });
+  await call('/api/settings', 'PUT', { ratePerHour: 20 });
+  await call('/api/settings', 'PUT', { ratePerHour: 15 });
+  const events = await activity();
+  const has = (action, text) => assert.ok(events.some((e) => e.action === action && e.detail.includes(text)), `${action} ${text}`);
+  has('reset_pin', 'logged');
+  has('ban', 'logged');
+  has('settings', 'ratePerHour: 15 → 20');
+  has('add_account', 'fixer (admin)');
+  assert.ok(!JSON.stringify(events).includes('9999'));
+});
+
+test('cash count compares with sales since the last count, and names survive a removed account', async () => {
+  const c = await admin('cashier');
+  await call('/api/cash', 'POST', { counted: 0 });
+  const id = await customer('payer');
+  await call(`/api/customers/${id}/topup`, 'POST', { pesos: 50 }, c);
+  await call(`/api/customers/${id}/topup`, 'POST', { pesos: 20 }, c);
+  assert.equal((await call('/api/cash', 'POST', { counted: '' }, c)).status, 400);
+  assert.deepEqual((await call('/api/cash', 'POST', { counted: 60, note: 'short' }, c)).body, { expected: 70, counted: 60, difference: -10 });
+  assert.equal((await call('/api/cash', 'POST', { counted: 0 }, c)).body.expected, 0);
+  await call(`/api/staff/${(await call('/api/staff')).body.find((s) => s.username === 'cashier').id}`, 'DELETE');
+  const recent = (await call('/api/reports/summary')).body.recent;
+  assert.equal(recent.find((t) => t.customer === 'payer').staff, 'cashier');
+});
+
+test('refuses to start with the example key or password', async () => {
+  const start = (env) =>
+    new Promise((resolve) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cafetime-bad-'));
+      const child = spawn('node', ['dist/index.js'], { cwd: root, env: { ...process.env, PORT: '4098', DATA_DIR: dir, OWNER_USERNAME: 'owner', ...env } });
+      let text = '';
+      child.stderr.on('data', (d) => (text += d));
+      child.on('exit', (code) => resolve({ code, text }));
+      setTimeout(() => child.kill(), 8000);
+    });
+  const key = await start({ CLIENT_KEY: 'change-me-to-a-long-random-string', OWNER_PASSWORD: 'fine-password' });
+  assert.match(key.text, /CLIENT_KEY/);
+  const password = await start({ CLIENT_KEY: 'a-proper-client-key', OWNER_PASSWORD: 'change-this-password' });
+  assert.equal(password.code, 1);
+  assert.match(password.text, /OWNER_PASSWORD/);
 });

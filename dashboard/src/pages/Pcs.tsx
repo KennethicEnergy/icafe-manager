@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Live } from '../useLive';
 import { api, type Pc, type Settings, type SiteVisit, type Staff } from '../api';
 import { Badge, Button, Card, ErrorText, Field, Modal } from '../components/ui';
-import { duration, minutesLabel, timeAgo } from '../format';
+import { clock, duration, minutesLabel, timeAgo } from '../format';
 
 function status(pc: Pc) {
   if (!pc.online) return <Badge tone="gray">Offline</Badge>;
@@ -47,7 +47,7 @@ export function PcsPage({ pcs, me, live, settings }: { pcs: Pc[]; me: Staff; liv
                 </div>
               ) : (
                 <p className="mt-3 text-sm text-zinc-600">
-                  {!p.online ? `Seen ${timeAgo(p.lastSeenAt)}` : p.maintenance ? 'Unlocked for maintenance' : 'Waiting for a customer'}
+                  {!p.online ? `Seen ${timeAgo(p.lastSeenAt)}` : p.maintenance ? `Unlocked until ${clock(p.unlockedUntil)}` : 'Waiting for a customer'}
                 </p>
               )}
             </Card>
@@ -156,7 +156,7 @@ function PcActions({ pc, me, settings, onView, onClose }: { pc: Pc; me: Staff; s
                 </Button>
               )}
               {!pc.session && !pc.maintenance && (
-                <Button onClick={() => run('Unlocked for maintenance', `${base}/command`, { action: 'unlock' })}>Maintenance unlock</Button>
+                <Button onClick={() => run('Unlocked. It locks again by itself', `${base}/command`, { action: 'unlock' }, `Unlock ${pc.name} without a customer? This is logged, and it locks itself again after ${me.role === 'owner' ? '60' : '15'} minutes.`)}>Maintenance unlock</Button>
               )}
               {pc.maintenance && <Button onClick={() => run('Locked', `${base}/command`, { action: 'lock' })}>Lock again</Button>}
               <Button onClick={() => run('Restarting', `${base}/command`, { action: 'restart' }, `Restart ${pc.name}?`)}>Restart</Button>

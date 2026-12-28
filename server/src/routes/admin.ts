@@ -6,6 +6,8 @@ import { COOKIE, createStaffToken, findStaffByUsername, requireStaff, revokeStaf
 import { hashSecret, verifySecret, USERNAME_RE, PIN_RE } from '../security.js';
 import { quote } from '../pricing.js';
 import * as hub from '../hub.js';
+import { logActivity } from '../activity.js';
+import { freeMinutesToday, startOfToday } from '../reports.js';
 
 type Body = Record<string, unknown>;
 
@@ -27,6 +29,11 @@ function dayKey(ms: number): string {
   return new Date(ms + config.tzOffsetHours * 3_600_000).toISOString().slice(0, 10);
 }
 
+function customerName(id: number): string {
+  const row = db.prepare(`SELECT username FROM customers WHERE id = ?`).get(id) as { username: string } | undefined;
+  return row?.username ?? `#${id}`;
+}
+
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   // ---------------- Auth ----------------
   app.post('/api/auth/login', async (request, reply) => {
@@ -41,10 +48,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const staff = findStaffByUsername(username);
     if (!staff || !verifySecret(password, staff.password_hash)) {
       const count = (fails?.count ?? 0) + 1;
+      logActivity(null, 'login_failed', `${username.slice(0, 20) || '(empty)'} from ${ip}`);
       loginFailures.set(ip, { count: count >= 5 ? 0 : count, until: count >= 5 ? now + 5 * 60_000 : 0 });
       return reply.code(401).send({ error: 'Wrong username or password.' });
     }
     loginFailures.delete(ip);
+    logActivity(staff, 'login', `from ${ip}`);
     const token = createStaffToken(staff.id);
     reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'strict', maxAge: 30 * 24 * 3600 });
     return { id: staff.id, username: staff.username, role: staff.role };
@@ -70,8 +79,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post<{ Params: { name: string } }>('/api/pcs/:name/end', async (request, reply) => {
-    if (!requireStaff(request, reply)) return;
-    if (!hub.endSessionByStaff(request.params.name)) return reply.code(400).send({ error: 'No session on that PC.' });
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
+    if (!hub.endSessionByStaff(request.params.name, staff)) return reply.code(400).send({ error: 'No session on that PC.' });
     return { ok: true };
   });
 
@@ -84,10 +94,11 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post<{ Params: { name: string } }>('/api/pcs/:name/command', async (request, reply) => {
-    if (!requireStaff(request, reply)) return;
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
     const action = String(((request.body ?? {}) as Body).action ?? '');
     if (!['restart', 'shutdown', 'unlock', 'lock'].includes(action)) return reply.code(400).send({ error: 'Unknown action.' });
-    const error = hub.commandPc(request.params.name, action as hub.PcAction);
+    const error = hub.commandPc(request.params.name, action as hub.PcAction, staff);
     if (error) return reply.code(400).send({ error });
     return { ok: true };
   });
@@ -118,10 +129,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/api/customers', async (request, reply) => {
-    if (!requireStaff(request, reply)) return;
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
     const body = (request.body ?? {}) as Body;
     const result = registerCustomer(String(body.username ?? '').trim(), String(body.pin ?? ''));
     if (!result.ok) return reply.code(400).send({ error: result.error });
+    logActivity(staff, 'create_customer', result.customer.username);
     return publicCustomer(result.customer);
   });
 
@@ -137,8 +150,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       .all(customer.id);
     const topups = db
       .prepare(
-        `SELECT t.id, t.pesos, t.added_ms / 1000 AS addedSec, t.note, t.created_at AS createdAt, s.username AS staff
-         FROM topups t LEFT JOIN staff s ON s.id = t.staff_id WHERE t.customer_id = ? ORDER BY t.created_at DESC LIMIT 30`,
+        `SELECT t.id, t.pesos, t.added_ms / 1000 AS addedSec, t.note, t.created_at AS createdAt, t.staff_name AS staff
+         FROM topups t WHERE t.customer_id = ? ORDER BY t.created_at DESC LIMIT 30`,
       )
       .all(customer.id);
     return { ...publicCustomer(customer), sessions, topups };
@@ -157,10 +170,20 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'Minutes must be a whole number within 24 hours.' });
     }
     if (pesos === 0 && (minutes === null || minutes === 0)) return reply.code(400).send({ error: 'Enter pesos or minutes.' });
-    if (pesos > 0 && minutes !== null && minutes < 0) return reply.code(400).send({ error: 'Paid top-ups cannot remove time.' });
+    if (pesos > 0 && minutes !== null) return reply.code(400).send({ error: 'Enter pesos or minutes, not both.' });
+    if (minutes !== null && !note) return reply.code(400).send({ error: 'Type the reason for changing minutes without a payment.' });
 
     const customer = db.prepare(`SELECT * FROM customers WHERE id = ?`).get(customerId) as CustomerRow | undefined;
     if (!customer) return reply.code(404).send({ error: 'Customer not found.' });
+
+    if (staff.role !== 'owner' && minutes !== null && minutes > 0) {
+      const limit = getSettings().freeMinutesPerDay;
+      const left = Math.max(0, limit - freeMinutesToday(staff.id));
+      if (minutes > left) {
+        logActivity(staff, 'free_minutes_refused', `${minutes} min for ${customer.username}: ${note}`);
+        return reply.code(403).send({ error: `You can give ${left} more free min today (limit ${limit}). Ask the super admin.` });
+      }
+    }
 
     const addedMinutes = minutes ?? quote(pesos, getSettings()).totalMinutes;
     let addedMs = addedMinutes * 60_000;
@@ -168,36 +191,45 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
     transaction(() => {
       db.prepare(`UPDATE customers SET balance_ms = balance_ms + ? WHERE id = ?`).run(addedMs, customerId);
-      db.prepare(`INSERT INTO topups (customer_id, staff_id, pesos, added_ms, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
+      db.prepare(`INSERT INTO topups (customer_id, staff_id, staff_name, pesos, added_ms, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
         customerId,
         staff.id,
+        staff.username,
         pesos,
         addedMs,
         note,
         Date.now(),
       );
+      if (pesos === 0) {
+        const given = Math.round(addedMs / 60_000);
+        logActivity(staff, given < 0 ? 'remove_minutes' : 'free_minutes', `${Math.abs(given)} min, ${customer.username}: ${note}`);
+      }
     });
     hub.onBalanceChanged(customerId);
     return publicCustomer(db.prepare(`SELECT * FROM customers WHERE id = ?`).get(customerId) as unknown as CustomerRow);
   });
 
   app.post<{ Params: { id: string } }>('/api/customers/:id/pin', async (request, reply) => {
-    if (!requireStaff(request, reply)) return;
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
     const pin = String(((request.body ?? {}) as Body).pin ?? '');
     if (!PIN_RE.test(pin)) return reply.code(400).send({ error: 'PIN: 4 to 6 digits' });
     const result = db
       .prepare(`UPDATE customers SET pin_hash = ?, failed_attempts = 0, locked_until = 0 WHERE id = ?`)
       .run(hashSecret(pin), Number(request.params.id));
     if (result.changes === 0) return reply.code(404).send({ error: 'Customer not found.' });
+    logActivity(staff, 'reset_pin', customerName(Number(request.params.id)));
     return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>('/api/customers/:id/ban', async (request, reply) => {
-    if (!requireStaff(request, reply)) return;
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
     const banned = Boolean(((request.body ?? {}) as Body).banned);
     const id = Number(request.params.id);
     const result = db.prepare(`UPDATE customers SET banned = ? WHERE id = ?`).run(banned ? 1 : 0, id);
     if (result.changes === 0) return reply.code(404).send({ error: 'Customer not found.' });
+    logActivity(staff, banned ? 'ban' : 'unban', customerName(id));
     if (banned) hub.onCustomerBanned(id);
     return { ok: true };
   });
@@ -225,8 +257,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const todayRow = days.find((d) => d.day === today);
     const recent = db
       .prepare(
-        `SELECT t.id, t.pesos, t.added_ms / 1000 AS addedSec, t.note, t.created_at AS createdAt, c.username AS customer, s.username AS staff
-         FROM topups t JOIN customers c ON c.id = t.customer_id LEFT JOIN staff s ON s.id = t.staff_id
+        `SELECT t.id, t.pesos, t.added_ms / 1000 AS addedSec, t.note, t.created_at AS createdAt, c.username AS customer, t.staff_name AS staff
+         FROM topups t JOIN customers c ON c.id = t.customer_id
          ORDER BY t.created_at DESC LIMIT 100`,
       )
       .all();
@@ -243,6 +275,63 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
+  // ---------------- Cash count ----------------
+  const cashState = () => {
+    const last = db.prepare(`SELECT created_at FROM cash_counts ORDER BY id DESC LIMIT 1`).get() as { created_at: number } | undefined;
+    const since = last?.created_at ?? startOfToday();
+    const row = db.prepare(`SELECT COALESCE(SUM(pesos), 0) AS total FROM topups WHERE created_at > ?`).get(since) as { total: number };
+    return { since, expected: Math.round(row.total * 100) / 100 };
+  };
+
+  app.get('/api/cash', async (request, reply) => {
+    if (!requireStaff(request, reply)) return;
+    const counts = db
+      .prepare(
+        `SELECT id, staff_name AS staff, since, created_at AS createdAt, expected, counted, note FROM cash_counts ORDER BY id DESC LIMIT 60`,
+      )
+      .all();
+    return { since: cashState().since, counts };
+  });
+
+  app.post('/api/cash', async (request, reply) => {
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
+    const body = (request.body ?? {}) as Body;
+    const counted = body.counted === undefined || body.counted === '' ? NaN : Number(body.counted);
+    const note = String(body.note ?? '').trim().slice(0, 200) || null;
+    if (!Number.isFinite(counted) || counted < 0 || counted > 1_000_000) return reply.code(400).send({ error: 'Enter the cash you counted.' });
+    return transaction(() => {
+      const { since, expected } = cashState();
+      db.prepare(`INSERT INTO cash_counts (staff_name, since, created_at, expected, counted, note) VALUES (?, ?, ?, ?, ?, ?)`).run(
+        staff.username,
+        since,
+        Date.now(),
+        expected,
+        counted,
+        note,
+      );
+      const difference = Math.round((counted - expected) * 100) / 100;
+      logActivity(staff, 'cash_count', `counted ₱${counted}, sales ₱${expected}, difference ₱${difference}`);
+      return { expected, counted, difference };
+    });
+  });
+
+  // ---------------- Activity log (super admin only, read only) ----------------
+  app.get<{ Querystring: { before?: string } }>('/api/activity', async (request, reply) => {
+    if (!requireStaff(request, reply, 'owner')) return;
+    const before = Number(request.query.before) || Number.MAX_SAFE_INTEGER;
+    const events = db
+      .prepare(`SELECT id, at, staff_name AS staff, role, action, detail FROM activity WHERE id < ? ORDER BY id DESC LIMIT 100`)
+      .all(before);
+    const freeToday = db
+      .prepare(
+        `SELECT staff_name AS staff, SUM(added_ms) / 60000 AS minutes FROM topups
+         WHERE created_at >= ? AND pesos = 0 AND added_ms > 0 GROUP BY staff_name ORDER BY minutes DESC`,
+      )
+      .all(startOfToday());
+    return { events, freeToday };
+  });
+
   // ---------------- Settings ----------------
   app.get('/api/settings', async (request, reply) => {
     if (!requireStaff(request, reply)) return;
@@ -250,7 +339,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.put('/api/settings', async (request, reply) => {
-    if (!requireStaff(request, reply, 'owner')) return;
+    const staff = requireStaff(request, reply, 'owner');
+    if (!staff) return;
     const body = (request.body ?? {}) as Partial<Settings>;
     const current = getSettings();
     const shopName = String(body.shopName ?? current.shopName).trim().slice(0, 40) || current.shopName;
@@ -267,6 +357,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (!THEMES.includes(theme)) return reply.code(400).send({ error: 'Unknown theme.' });
     const accent = String(body.accent ?? current.accent).toLowerCase();
     if (accent !== '' && !/^#[0-9a-f]{6}$/.test(accent)) return reply.code(400).send({ error: 'Pick a color like #0a84ff.' });
+    const freeMinutesPerDay = Number(body.freeMinutesPerDay ?? current.freeMinutesPerDay);
+    if (!Number.isInteger(freeMinutesPerDay) || freeMinutesPerDay < 0 || freeMinutesPerDay > 1440) {
+      return reply.code(400).send({ error: 'Free minutes per day must be a whole number from 0 to 1,440.' });
+    }
     const flag = (key: 'rebootOnEnd' | 'allowRegistration' | 'webActivity' | 'liveView') =>
       body[key] === undefined ? current[key] : Boolean(body[key]);
     const settings: Settings = {
@@ -279,8 +373,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       allowRegistration: flag('allowRegistration'),
       webActivity: flag('webActivity'),
       liveView: flag('liveView'),
+      freeMinutesPerDay,
     };
     saveSettings(settings);
+    const changes = (Object.keys(settings) as (keyof Settings)[])
+      .filter((key) => JSON.stringify(settings[key]) !== JSON.stringify(current[key]))
+      .map((key) => `${key}: ${JSON.stringify(current[key])} → ${JSON.stringify(settings[key])}`);
+    if (changes.length) logActivity(staff, 'settings', changes.join('; '));
     hub.onSettingsChanged();
     return settings;
   });
@@ -302,7 +401,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/api/staff', async (request, reply) => {
-    if (!requireStaff(request, reply, 'owner')) return;
+    const me = requireStaff(request, reply, 'owner');
+    if (!me) return;
     const body = (request.body ?? {}) as Body;
     const username = String(body.username ?? '').trim();
     const password = String(body.password ?? '');
@@ -316,6 +416,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       role,
       Date.now(),
     );
+    logActivity(me, 'add_account', `${username} (${role === 'owner' ? 'super admin' : 'admin'})`);
     return { ok: true };
   });
 
@@ -323,10 +424,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const me = requireStaff(request, reply);
     if (!me) return;
     const id = Number(request.params.id);
-    if (me.role !== 'owner' && me.id !== id) return reply.code(403).send({ error: 'Only the owner can do this.' });
+    if (me.role !== 'owner' && me.id !== id) return reply.code(403).send({ error: 'Only the super admin can do this.' });
     const password = String(((request.body ?? {}) as Body).password ?? '');
     if (password.length < 8) return reply.code(400).send({ error: 'Password: at least 8 characters.' });
+    const target = db.prepare(`SELECT username FROM staff WHERE id = ?`).get(id) as { username: string } | undefined;
+    if (!target) return reply.code(404).send({ error: 'Account not found.' });
     db.prepare(`UPDATE staff SET password_hash = ? WHERE id = ?`).run(hashSecret(password), id);
+    logActivity(me, 'change_password', target.username);
     db.prepare(`DELETE FROM staff_tokens WHERE staff_id = ?`).run(id);
     hub.closeStaffSockets(id);
     return { ok: true };
@@ -337,7 +441,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (!me) return;
     const id = Number(request.params.id);
     if (id === me.id) return reply.code(400).send({ error: 'You cannot remove your own account.' });
+    const target = db.prepare(`SELECT username FROM staff WHERE id = ?`).get(id) as { username: string } | undefined;
+    if (!target) return reply.code(404).send({ error: 'Account not found.' });
     db.prepare(`DELETE FROM staff WHERE id = ?`).run(id);
+    logActivity(me, 'remove_account', target.username);
     hub.closeStaffSockets(id);
     return { ok: true };
   });

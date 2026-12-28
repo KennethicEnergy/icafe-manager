@@ -34,10 +34,16 @@ if (-not $ServerUrl -or -not $ClientKey) {
     throw 'Set serverUrl and clientKey in config.json next to this script, or pass -ServerUrl and -ClientKey.'
 }
 
-Write-Host "Installing to $InstallDir"
+if ($ClientKey -like 'same value as*') { throw 'Put the real clientKey in config.json first (setup.ps1 on the server makes this file for you).' }
+
+Write-Host "Installing to $InstallDir as $env:COMPUTERNAME"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-Get-Process CafeTimeClient -ErrorAction SilentlyContinue | Stop-Process -Force
+# Stop the old copy and its watchdog first, or it could start again while the files are being replaced.
+Unregister-ScheduledTask -TaskName 'CafeTime Client' -Confirm:$false -ErrorAction SilentlyContinue
+$running = Get-Process CafeTimeClient -ErrorAction SilentlyContinue
+if ($running) { $running | Stop-Process -Force; $running | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue }
 Copy-Item $exe $InstallDir -Force
+Copy-Item (Join-Path $Source '*.dll') $InstallDir -Force
 
 $config = [ordered]@{
     serverUrl      = $ServerUrl
@@ -58,7 +64,7 @@ $atLogon = New-ScheduledTaskTrigger -AtLogOn
 $everyMinute = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited   # BUILTIN\Users
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-    -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew
+    -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew -Priority 4   # the default (7) starts slowly
 Register-ScheduledTask -TaskName 'CafeTime Client' -Action $action -Trigger $atLogon, $everyMinute `
     -Principal $principal -Settings $settings -Force | Out-Null
 Write-Host 'Scheduled task "CafeTime Client" created.'
@@ -80,4 +86,11 @@ if ($LockDown) {
     Write-Host 'Lock-down policies set. Press Ctrl+Alt+Del after a restart to check that Task Manager is gone.'
 }
 
-Write-Host 'Done. Sign out and back in (or restart) to start the client.'
+$server = [Uri] $ServerUrl
+if (Test-NetConnection $server.Host -Port $server.Port -InformationLevel Quiet -WarningAction SilentlyContinue) {
+    Write-Host "Server reached at $($server.Host):$($server.Port)."
+}
+else {
+    Write-Warning "Cannot reach the server at $($server.Host):$($server.Port). Check that it is on, then check the address in $InstallDir\config.json."
+}
+Write-Host "Done. This PC will show as $env:COMPUTERNAME. Restart it to see the lock screen."

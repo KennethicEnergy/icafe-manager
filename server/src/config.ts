@@ -14,9 +14,13 @@ export const config = {
   tzOffsetHours: Number(process.env.TZ_OFFSET_HOURS ?? 8),
   ownerUsername: process.env.OWNER_USERNAME ?? '',
   ownerPassword: process.env.OWNER_PASSWORD ?? '',
+  /** How long a maintenance unlock lasts before the PC locks itself again. */
+  staffUnlockMs: Number(process.env.STAFF_UNLOCK_MINUTES ?? 15) * 60_000,
+  ownerUnlockMs: Number(process.env.OWNER_UNLOCK_MINUTES ?? 60) * 60_000,
   dashboardDir: path.resolve(process.env.DASHBOARD_DIR ?? '../dashboard/dist'),
 };
 
-if (config.clientKey === 'change-me-to-a-long-random-string') {
-  console.warn('[config] CLIENT_KEY is still the example value. Change it in .env before opening the shop.');
+// The example values are public on GitHub, so running with them would let anyone in.
+if (config.clientKey === 'change-me-to-a-long-random-string' || config.clientKey.length < 12) {
+  throw new Error('CLIENT_KEY in .env is the example value or too short. Set your own, at least 12 characters.');
 }
