@@ -22,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $exe = Join-Path $Source 'CafeTimeClient.exe'
-if (-not (Test-Path $exe)) { throw "CafeTimeClient.exe not found in $Source" }
+if (-not (Test-Path $exe)) { throw "CafeTimeClient.exe is not in $Source. This looks like the source code. Download CafeTime.zip from the Releases page on GitHub, run setup.cmd on the server PC, then use install.cmd in its RentalPC folder." }
 
 $sourceConfig = Join-Path $Source 'config.json'
 if ((-not $ServerUrl -or -not $ClientKey) -and (Test-Path $sourceConfig)) {

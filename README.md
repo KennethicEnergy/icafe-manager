@@ -67,12 +67,14 @@ The router plugs straight into the switch; the old Main PC no longer sits betwee
 
 ## Quick start (server PC, Windows)
 
+Download **[CafeTime.zip](https://github.com/KennethicEnergy/icafe-manager/releases/latest/download/CafeTime.zip)** (sign in to GitHub first while the repo is private) and extract it. It has the server and the `RentalPC` folder. Do not use **Code > Download ZIP** for the rental PCs: that is only the source code.
+
 1. Install the current Node.js LTS (22.16 or newer) from nodejs.org.
 2. Give this PC a fixed address (Windows network settings, or reserve it in the router).
 3. Double-click `setup.cmd`. It asks for the super admin login, makes a random client key, builds everything, starts the server with Windows and opens port 4000 to the shop network.
 4. Open the dashboard address it prints and log in.
 
-`setup.cmd` also writes `config.json` next to it. That file goes to the rental PCs (below). Keep it private: it holds the client key.
+`setup.cmd` also writes `config.json`, next to it and inside `RentalPC`, so that folder is ready to copy to every rental PC. Keep both private: they hold the client key.
 
 **Updating:** copy the new files over the old folder, keep `server/.env` and `server/data`, and run `setup.cmd` again. Update the server before the rental PCs.
 
@@ -90,7 +92,7 @@ The build output (or the GitHub Actions download) is one folder: `CafeTimeClient
 
 ## Installing on all 10 PCs
 
-First, copy the `config.json` made by `setup.cmd` into that folder, replacing the one there. It already has the right server address and key. Each PC shows up under its Windows computer name.
+Use the `RentalPC` folder from `CafeTime.zip`, after running `setup.cmd` on the server: its `config.json` already has the right server address and key. (If you built the client yourself, copy that `config.json` into the build folder first.) Each PC shows up under its Windows computer name.
 
 **With diskless boot: install once.** All 10 PCs boot the same Windows image, so you install into the image and every PC gets it.
 

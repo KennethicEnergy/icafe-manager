@@ -1,7 +1,7 @@
 # Does what the shop does on install day, for real, on a throwaway Windows PC (GitHub Actions). Do not run on your own PC.
-param([Parameter(Mandatory = $true)] [string] $Publish)
+param([Parameter(Mandatory = $true)] [string] $Bundle)
 $ErrorActionPreference = 'Stop'
-$root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
+$root = (Resolve-Path $Bundle).Path # the extracted CafeTime.zip
 function Assert($Condition, [string] $What) { if (-not $Condition) { throw "FAILED: $What" } Write-Host "ok $What" }
 function WaitFor([scriptblock] $Check, [int] $Seconds, [string] $What) {
     $start = Get-Date
@@ -25,8 +25,8 @@ Write-Host 'ok running setup again keeps the account'
 
 # --- rental PC
 $usb = "$env:TEMP\usb"
-Copy-Item $Publish $usb -Recurse -Force
-Copy-Item "$root\config.json" "$usb\config.json" -Force
+Copy-Item "$root\RentalPC" $usb -Recurse -Force
+Assert ((Get-Content "$usb\config.json" -Raw) -eq (Get-Content "$root\config.json" -Raw)) 'setup fills in the settings for the rental PCs'
 & "$usb\install.ps1" -LockDown
 function ThisPc { (Invoke-RestMethod http://127.0.0.1:4000/api/pcs -WebSession $web) | Where-Object { $_.name -eq $env:COMPUTERNAME } }
 Start-ScheduledTask -TaskName 'CafeTime Client'

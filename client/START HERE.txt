@@ -1,0 +1,16 @@
+CafeTime
+
+SERVER PC (one PC only)
+1. Install Node.js LTS from nodejs.org.
+2. Give this PC a fixed address in the router (example: 192.168.0.10).
+3. Double-click setup.cmd in this folder. Wait for "Done".
+
+EACH RENTAL PC (PC01 to PC10)
+Run setup.cmd on the server first. It fills in the RentalPC folder.
+1. Turn off Shadow Defender's Shadow Mode and restart.
+2. Give the PC its own name: PC01, PC02 and so on.
+3. Copy the RentalPC folder from the server PC to this PC (USB drive is fine).
+4. Double-click install.cmd inside RentalPC, then restart.
+5. Check the lock screen, then turn Shadow Mode back on.
+
+Keep the RentalPC folder private after setup. config.json holds your shop's key.
