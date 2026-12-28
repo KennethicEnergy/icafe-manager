@@ -30,9 +30,17 @@ New-NetFirewallRule -DisplayName 'CafeTime server' -Direction Inbound -Protocol 
     -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null
 
 Start-ScheduledTask -TaskName 'CafeTime Server'
-foreach ($try in 1..20) {
+# 127.0.0.1, not localhost: Windows tries IPv6 first for localhost, which can use up the whole timeout.
+$up = $false
+foreach ($try in 1..30) {
     Start-Sleep -Seconds 1
-    try { Invoke-RestMethod "http://localhost:$Port/api/health" -TimeoutSec 2 | Out-Null; $up = $true; break } catch { }
+    try { Invoke-RestMethod "http://127.0.0.1:$Port/api/health" -TimeoutSec 5 | Out-Null; $up = $true; break } catch { $lastError = $_.Exception.Message }
 }
-if (-not $up) { throw "The server did not start. To see why, run 'npm start' in $PSScriptRoot." }
+if (-not $up) {
+    $info = Get-ScheduledTaskInfo -TaskName 'CafeTime Server'
+    Write-Host "Last error: $lastError"
+    Write-Host "Task state: $((Get-ScheduledTask -TaskName 'CafeTime Server').State), result: $($info.LastTaskResult)"
+    Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Format-Table LocalAddress, OwningProcess | Out-Host
+    throw "The server did not start. To see why, run 'npm start' in $PSScriptRoot."
+}
 Write-Host "CafeTime server is running. Open http://localhost:$Port/"

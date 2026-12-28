@@ -16,11 +16,11 @@ function WaitFor([scriptblock] $Check, [int] $Seconds, [string] $What) {
 # --- server
 & "$root\setup.ps1" -Username 'ken' -Password 'install-day-1#x'
 $login = @{ username = 'ken'; password = 'install-day-1#x' } | ConvertTo-Json
-Invoke-RestMethod http://localhost:4000/api/auth/login -Method Post -Body $login -ContentType application/json -SessionVariable web | Out-Null
-Assert ((Invoke-WebRequest http://localhost:4000/ -UseBasicParsing).Content -match '<div id="root">') 'dashboard is served'
+Invoke-RestMethod http://127.0.0.1:4000/api/auth/login -Method Post -Body $login -ContentType application/json -SessionVariable web | Out-Null
+Assert ((Invoke-WebRequest http://127.0.0.1:4000/ -UseBasicParsing).Content -match '<div id="root">') 'dashboard is served'
 Assert (-not (Select-String "$root\server\.env" -Pattern 'install-day' -Quiet)) 'password is not left in .env'
 & "$root\setup.ps1"
-Invoke-RestMethod http://localhost:4000/api/auth/login -Method Post -Body $login -ContentType application/json | Out-Null
+Invoke-RestMethod http://127.0.0.1:4000/api/auth/login -Method Post -Body $login -ContentType application/json | Out-Null
 Write-Host 'ok running setup again keeps the account'
 
 # --- rental PC
@@ -28,7 +28,7 @@ $usb = "$env:TEMP\usb"
 Copy-Item $Publish $usb -Recurse -Force
 Copy-Item "$root\config.json" "$usb\config.json" -Force
 & "$usb\install.ps1" -LockDown
-function ThisPc { (Invoke-RestMethod http://localhost:4000/api/pcs -WebSession $web) | Where-Object { $_.name -eq $env:COMPUTERNAME } }
+function ThisPc { (Invoke-RestMethod http://127.0.0.1:4000/api/pcs -WebSession $web) | Where-Object { $_.name -eq $env:COMPUTERNAME } }
 Start-ScheduledTask -TaskName 'CafeTime Client'
 WaitFor { (ThisPc).online } 60 'installed client connects under its computer name' | Out-Null
 $policy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
