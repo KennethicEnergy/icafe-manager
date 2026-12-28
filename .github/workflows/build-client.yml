@@ -5,6 +5,9 @@ on:
     paths: ['client/**', 'server/**', 'dashboard/**', 'setup.*', '.github/workflows/build-client.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write # to publish the release on main
+
 jobs:
   build:
     runs-on: windows-latest
@@ -25,6 +28,18 @@ jobs:
         with:
           name: CafeTimeClient
           path: publish/
+      # One ZIP with everything: the server, and the RentalPC folder that goes to every rental PC.
+      - name: Make CafeTime.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory CafeTime | Out-Null
+          git archive --format=tar -o src.tar HEAD server dashboard setup.cmd setup.ps1 README.md
+          tar -xf src.tar -C CafeTime
+          Remove-Item CafeTime/server/tests -Recurse -Force
+          Copy-Item "client/START HERE.txt" CafeTime/
+          Copy-Item publish CafeTime/RentalPC -Recurse
+          Compress-Archive CafeTime CafeTime.zip
+          Get-ChildItem CafeTime, CafeTime/RentalPC, CafeTime.zip | Format-Table Name, Length
 
       # Try the real exe against the real server, like a customer would. After the upload, so its test config never ships.
       - uses: actions/setup-node@v4
@@ -41,9 +56,21 @@ jobs:
         run: node client/tests/windows-e2e.mjs publish e2e
       - name: Rehearse the real install (setup, client, watchdog, uninstall)
         shell: powershell
-        run: ./client/tests/install-test.ps1 -Publish publish
+        run: |
+          Expand-Archive CafeTime.zip "$env:RUNNER_TEMP\unzipped"
+          ./client/tests/install-test.ps1 -Bundle "$env:RUNNER_TEMP\unzipped\CafeTime"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: windows-test-screenshots
           path: e2e/
+      # Only a version that passed every check above. The newest is always at /releases/latest/download/CafeTime.zip
+      - name: Publish the download
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content server/package.json | ConvertFrom-Json).version
+          gh release create "v$version-build${{ github.run_number }}" CafeTime.zip --target ${{ github.sha }} --latest --title "CafeTime $version (build ${{ github.run_number }})" --notes "Download CafeTime.zip below, extract it, and open START HERE.txt."
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

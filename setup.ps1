@@ -65,7 +65,18 @@ $clientConfig = Join-Path $PSScriptRoot 'config.json'
 [ordered]@{ serverUrl = "ws://${ServerIp}:4000/ws/client"; clientKey = $key; pcName = ''; killAppsOnLock = $true; testMode = $false } |
     ConvertTo-Json | Set-Content $clientConfig -Encoding UTF8
 
+# The one-ZIP download has the rental PC program next to this script: put the right settings straight into it.
+$rental = Join-Path $PSScriptRoot 'RentalPC'
+$rentalReady = Test-Path (Join-Path $rental 'CafeTimeClient.exe')
+if ($rentalReady) { Copy-Item $clientConfig (Join-Path $rental 'config.json') -Force }
+
 Write-Host "`nDone."
 Write-Host "  Dashboard:  http://${ServerIp}:4000/"
-Write-Host "  For the rental PCs: copy $clientConfig into the CafeTimeClient folder (replace the one there),"
-Write-Host "  then double-click install.cmd on each PC."
+if ($rentalReady) {
+    Write-Host "  For the rental PCs: copy the folder $rental to each PC,"
+    Write-Host "  then double-click install.cmd inside it. Its settings are already filled in."
+}
+else {
+    Write-Host "  For the rental PCs: copy $clientConfig into the CafeTimeClient folder (replace the one there),"
+    Write-Host "  then double-click install.cmd on each PC."
+}
