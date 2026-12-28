@@ -7,7 +7,7 @@ namespace CafeTime.Client;
 
 internal static class AppInfo
 {
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
 }
 
 /// <summary>Settings read from config.json next to CafeTimeClient.exe.</summary>

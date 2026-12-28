@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, quote, type Customer, type CustomerDetail, type Settings } from '../api';
+import { api, quote, type Customer, type CustomerDetail, type Settings, type Staff } from '../api';
 import { Badge, Button, Card, ErrorText, Field, Modal } from '../components/ui';
 import { dateTime, duration, END_REASONS, minutesLabel, pesos } from '../format';
 
-export function CustomersPage({ settings }: { settings: Settings }) {
+export function CustomersPage({ settings, me }: { settings: Settings; me: Staff }) {
   const [q, setQ] = useState('');
   const [list, setList] = useState<Customer[]>([]);
   const [openId, setOpenId] = useState<number | null>(null);
@@ -43,7 +43,7 @@ export function CustomersPage({ settings }: { settings: Settings }) {
           </button>
         ))}
       </Card>
-      {openId !== null && <CustomerModal id={openId} settings={settings} onClose={() => setOpenId(null)} onChanged={load} />}
+      {openId !== null && <CustomerModal id={openId} settings={settings} me={me} onClose={() => setOpenId(null)} onChanged={load} />}
       {creating && (
         <NewCustomerModal
           onClose={() => setCreating(false)}
@@ -94,7 +94,7 @@ function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreat
 
 const QUICK_PESOS = [15, 20, 30, 50, 100];
 
-function CustomerModal({ id, settings, onClose, onChanged }: { id: number; settings: Settings; onClose: () => void; onChanged: () => void }) {
+function CustomerModal({ id, settings, me, onClose, onChanged }: { id: number; settings: Settings; me: Staff; onClose: () => void; onChanged: () => void }) {
   const [c, setC] = useState<CustomerDetail | null>(null);
   const [mode, setMode] = useState<'pesos' | 'minutes'>('pesos');
   const [amount, setAmount] = useState('');
@@ -139,6 +139,7 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
     if (!amount || !Number.isFinite(value) || value === 0) return setError(mode === 'pesos' ? 'Enter how much they paid.' : 'Enter minutes.');
     if (mode === 'pesos' && value < 0) return setError('Pesos cannot be negative.');
     if (mode === 'minutes' && !Number.isInteger(value)) return setError('Minutes must be a whole number.');
+    if (mode === 'minutes' && !note.trim()) return setError('Type the reason. It goes in the log.');
     if (mode === 'pesos' && !window.confirm(`Load ${pesos(value)} for ${c?.username}? That is ${preview}.`)) return;
     act(
       () => api(`/api/customers/${id}/topup`, { method: 'POST', body: mode === 'pesos' ? { pesos: value, note } : { minutes: value, note } }),
@@ -197,7 +198,10 @@ function CustomerModal({ id, settings, onClose, onChanged }: { id: number; setti
             value={amount}
             onChange={(e) => (setAmount(e.target.value), setError(''))}
           />
-          <input className="w-full" placeholder="Note (optional)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+          <input className="w-full" placeholder={mode === 'minutes' ? 'Reason (required)' : 'Note (optional)'} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+          {mode === 'minutes' && me.role !== 'owner' && (
+            <p className="text-xs text-zinc-600">You can give up to {settings.freeMinutesPerDay} free minutes a day in total.</p>
+          )}
           {preview && <p className="text-sm text-zinc-600">{preview}</p>}
           <Button variant="primary" className="w-full">
             {mode === 'pesos' ? 'Load time' : 'Apply'}

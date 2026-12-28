@@ -23,7 +23,8 @@ Full setup and how-to guide (network, diskless, daily use, troubleshooting): [Ca
 - Customers: load time by pesos or minutes, reset PIN, ban, history
 - Sales: today, the last 30 days, and who loaded each top-up
 - Optional, and always shown to the customer: the website open on each PC, and a live view of one screen
-- Owner and staff accounts, rates and promos
+- Cash count at closing, with any shortage
+- Super admin and admin accounts, rates and promos
 
 **Server**: one SQLite file, backed up daily (last 14 kept).
 
@@ -67,22 +68,13 @@ The router plugs straight into the switch; the old Main PC no longer sits betwee
 ## Quick start (server PC, Windows)
 
 1. Install the current Node.js LTS (22.16 or newer) from nodejs.org.
-2. Build the dashboard:
-   ```
-   cd dashboard
-   npm install
-   npm run build
-   ```
-3. Set up the server:
-   ```
-   cd ../server
-   npm install
-   copy .env.example .env      (then edit .env: CLIENT_KEY, OWNER_PASSWORD)
-   npm run build
-   npm start
-   ```
-4. Open `http://localhost:4000/` and log in with the owner account from `.env`, then change the password under Settings.
-5. To run it in the background and start with Windows: `powershell -ExecutionPolicy Bypass -File install-service.ps1` (as Administrator).
+2. Give this PC a fixed address (Windows network settings, or reserve it in the router).
+3. Double-click `setup.cmd`. It asks for the super admin login, makes a random client key, builds everything, starts the server with Windows and opens port 4000 to the shop network.
+4. Open the dashboard address it prints and log in.
+
+`setup.cmd` also writes `config.json` next to it. That file goes to the rental PCs (below). Keep it private: it holds the client key.
+
+**Updating:** copy the new files over the old folder, keep `server/.env` and `server/data`, and run `setup.cmd` again. Update the server before the rental PCs.
 
 ## Build the Windows client
 
@@ -94,11 +86,11 @@ dotnet publish client/CafeTime.Client/CafeTime.Client.csproj -c Release -o publi
 
 Or let GitHub do it: open the latest green **Build Windows client** run in the Actions tab and download **CafeTimeClient** under Artifacts.
 
-The build output (or the GitHub Actions download) is one folder: `CafeTimeClient.exe`, `config.json`, `install.cmd`, `install.ps1` and `uninstall.ps1`.
+The build output (or the GitHub Actions download) is one folder: `CafeTimeClient.exe` with its `.dll` files, `config.json`, `install.cmd`, `install.ps1` and `uninstall.ps1`.
 
 ## Installing on all 10 PCs
 
-First, edit `config.json` in that folder once: set `serverUrl` to `ws://192.168.0.10:4000/ws/client` and `clientKey` to the `CLIENT_KEY` from the server's `.env`. Leave `pcName` empty so each PC uses its Windows computer name.
+First, copy the `config.json` made by `setup.cmd` into that folder, replacing the one there. It already has the right server address and key. Each PC shows up under its Windows computer name.
 
 **With diskless boot: install once.** All 10 PCs boot the same Windows image, so you install into the image and every PC gets it.
 
@@ -120,27 +112,34 @@ You can also run the script directly: `powershell -ExecutionPolicy Bypass -File 
 
 To try it on your own PC first, put `config.json` next to the exe with `"testMode": true`. Test mode never restarts the PC, closes apps or hides the taskbar, and **Ctrl+Shift+F12** on the lock screen quits.
 
+## Super admin and admin
+
+| | Super admin | Admin |
+| --- | --- | --- |
+| Load time, customers, PCs, Sales, cash count | Yes | Yes |
+| Free minutes | No limit | 30 per day by default, reason required |
+| Maintenance unlock | Locks itself after 60 min | Locks itself after 15 min |
+| Settings, accounts, activity log | Yes | No |
+
+The **Activity** page logs unlocks, free minutes (and refused ones), PIN resets, bans, ended sessions, screen views, cash counts, settings and account changes, and logins. The dashboard has no way to edit or delete entries.
+
+**The limit of this:** anyone with an administrator login on the server PC can change its files, including the database. Keep that login to yourself.
+
 ## Themes
 
 **Settings → Theme**: Classic, Liquid glass or Material, plus an optional shop color. It changes the lock screens, the notch and the dashboard as soon as you save.
 
 ## Websites and live view
 
-Both are **off** until the owner turns them on under **Settings → Monitoring**.
+Both are **off** until the super admin turns them on under **Settings → Monitoring**.
 
 - **Websites**: the site name in the browser window in front (`youtube.com`), never the page, searches or typing. Kept in memory for the current session only. Tested in Edge; written to also read Chrome, Firefox, Brave, Opera and Vivaldi.
-- **Live view**: about one picture per second of one PC, only during a session. Never recorded. The owner can see which staff member viewed which screen.
+- **Live view**: about one picture per second of one PC, only during a session. Never recorded. The super admin can see which staff member viewed which screen.
 
 Customers are always told: a line on the lock screen before they log in, and "Staff is viewing this screen" on the notch for as long as someone is watching. Keep those notices. Customers have a right to know, many are minors, and the Data Privacy Act (RA 10173) expects it.
 
 Games in exclusive fullscreen can show as a black picture. Set those games to borderless windowed.
 
-## Updating from v1.0
-
-1. Copy the new files over the old folder. Keep `server/.env` and `server/data`.
-2. Run `npm install` and `npm run build` in `dashboard`, then in `server`.
-3. Run `install-service.ps1` again, then restart the server PC.
-4. Install the new client into the image (or on each PC). Old clients keep working, without themes or monitoring.
 
 ## Development
 

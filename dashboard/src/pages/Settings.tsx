@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, quote, type Promo, type ScreenView, type Settings, type Staff } from '../api';
+import { api, quote, type Promo, type ScreenView, type Settings, type Staff, ROLE_NAMES } from '../api';
 import { applyTheme, THEMES } from '../theme';
 import { Button, Card, ErrorText, Field } from '../components/ui';
 import { dateTime, minutesLabel, monitoringNotice } from '../format';
@@ -19,7 +19,7 @@ function RateInfo({ settings }: { settings: Settings }) {
   return (
     <Card>
       <h2 className="text-sm font-semibold">Rates</h2>
-      <p className="mt-1 text-sm text-zinc-600">₱{settings.ratePerHour} per hour. Only the owner can change rates and promos.</p>
+      <p className="mt-1 text-sm text-zinc-600">₱{settings.ratePerHour} per hour. Only the super admin can change rates and promos.</p>
     </Card>
   );
 }
@@ -42,6 +42,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
     applyTheme(theme, accent);
     return () => applyTheme(settings.theme, settings.accent);
   }, [theme, accent, settings]);
+  const [freeMinutes, setFreeMinutes] = useState(String(settings.freeMinutesPerDay));
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
@@ -54,8 +55,10 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
     if (parsed.some((p) => !(p.minPesos > 0) || !Number.isInteger(p.bonusMinutes) || p.bonusMinutes <= 0)) {
       return setError('Each promo needs a peso amount and whole bonus minutes.');
     }
+    const freeMinutesPerDay = Number(freeMinutes);
+    if (freeMinutes === '' || !Number.isInteger(freeMinutesPerDay) || freeMinutesPerDay < 0) return setError('Free minutes per day must be a whole number, or 0.');
     try {
-      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd, theme, accent, allowRegistration, webActivity, liveView } }));
+      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd, theme, accent, allowRegistration, webActivity, liveView, freeMinutesPerDay } }));
       setError('');
       setSaved(true);
     } catch (err) {
@@ -117,6 +120,10 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
             <span className="block text-xs text-zinc-600">On diskless PCs this wipes everything the last customer did.</span>
           </span>
         </label>
+
+        <Field label="Free minutes each admin can give per day (0 = none). You have no limit.">
+          <input className="w-24" inputMode="numeric" value={freeMinutes} onChange={(e) => setFreeMinutes(e.target.value.replace(/\D/g, ''))} />
+        </Field>
 
         <Toggle label="Customers can register on the rental PCs" hint="Adds &quot;Create an account&quot; to the lock screen. Off: only staff make accounts." checked={allowRegistration} onChange={setAllowRegistration} />
 
@@ -234,12 +241,12 @@ function StaffList({ me }: { me: Staff }) {
 
   return (
     <Card>
-      <h2 className="mb-3 text-sm font-semibold">Staff accounts</h2>
+      <h2 className="mb-3 text-sm font-semibold">Admin accounts</h2>
       <ul className="mb-4 divide-y divide-zinc-100 text-sm">
         {list.map((s) => (
           <li key={s.id} className="flex items-center justify-between py-2">
             <span>
-              {s.username} <span className="text-zinc-600">· {s.role}</span>
+              {s.username} <span className="text-zinc-600">· {ROLE_NAMES[s.role]}</span>
             </span>
             {s.id !== me.id && (
               <button
@@ -260,10 +267,10 @@ function StaffList({ me }: { me: Staff }) {
         <input placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
         <input placeholder="Password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         <select value={role} onChange={(e) => setRole(e.target.value as 'staff' | 'owner')}>
-          <option value="staff">Staff</option>
-          <option value="owner">Owner</option>
+          <option value="staff">Admin</option>
+          <option value="owner">Super admin</option>
         </select>
-        <Button>Add staff</Button>
+        <Button>Add account</Button>
       </form>
       <ErrorText>{error}</ErrorText>
     </Card>

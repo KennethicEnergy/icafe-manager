@@ -7,13 +7,15 @@ import { PcsPage } from './pages/Pcs';
 import { CustomersPage } from './pages/Customers';
 import { SalesPage } from './pages/Sales';
 import { SettingsPage } from './pages/Settings';
+import { ActivityPage } from './pages/Activity';
 
-type Tab = 'pcs' | 'customers' | 'sales' | 'settings';
+type Tab = 'pcs' | 'customers' | 'sales' | 'activity' | 'settings';
 
-const TABS: { id: Tab; label: string }[] = [
+const TABS: { id: Tab; label: string; superOnly?: boolean }[] = [
   { id: 'pcs', label: 'PCs' },
   { id: 'customers', label: 'Customers' },
   { id: 'sales', label: 'Sales' },
+  { id: 'activity', label: 'Activity', superOnly: true },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -57,6 +59,7 @@ export default function App() {
     setMe(null);
   };
 
+  const tabs = TABS.filter((t) => !t.superOnly || me.role === 'owner');
   const busy = live.pcs.filter((p) => p.session).length;
   const online = live.pcs.filter((p) => p.online).length;
 
@@ -71,7 +74,7 @@ export default function App() {
             </p>
           </div>
           <nav className="hidden gap-1 sm:flex">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <a
                 key={t.id}
                 href={`#${t.id}`}
@@ -105,14 +108,15 @@ export default function App() {
 
       <main className="px-4 pt-4">
         {tab === 'pcs' && <PcsPage pcs={live.pcs} me={me} live={live} settings={settings} />}
-        {tab === 'customers' && settings && <CustomersPage settings={settings} />}
+        {tab === 'customers' && settings && <CustomersPage settings={settings} me={me} />}
         {tab === 'sales' && <SalesPage />}
+        {tab === 'activity' && me.role === 'owner' && <ActivityPage />}
         {tab === 'settings' && settings && <SettingsPage me={me} settings={settings} onSaved={setSettings} />}
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid ct-bar grid-cols-4 border-t pb-[env(safe-area-inset-bottom)] sm:hidden">
-        {TABS.map((t) => (
-          <a key={t.id} href={`#${t.id}`} className={`py-3 text-center text-sm font-medium ${tab === t.id ? 'text-zinc-900' : 'text-zinc-600'}`}>
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex ct-bar border-t pb-[env(safe-area-inset-bottom)] sm:hidden">
+        {tabs.map((t) => (
+          <a key={t.id} href={`#${t.id}`} className={`flex-1 py-3 text-center text-sm font-medium ${tab === t.id ? 'text-zinc-900' : 'text-zinc-600'}`}>
             {t.label}
           </a>
         ))}

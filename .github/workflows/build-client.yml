@@ -2,7 +2,7 @@ name: Build Windows client
 
 on:
   push:
-    paths: ['client/**', 'server/**', '.github/workflows/build-client.yml']
+    paths: ['client/**', 'server/**', 'dashboard/**', 'setup.*', '.github/workflows/build-client.yml']
   workflow_dispatch:
 
 jobs:
@@ -20,6 +20,7 @@ jobs:
         run: |
           Copy-Item client/install.ps1, client/install.cmd, client/uninstall.ps1 publish/
           Copy-Item client/config.example.json publish/config.json
+          Get-ChildItem publish | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: CafeTimeClient
@@ -38,6 +39,9 @@ jobs:
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - name: Test the client on Windows
         run: node client/tests/windows-e2e.mjs publish e2e
+      - name: Rehearse the real install (setup, client, watchdog, uninstall)
+        shell: powershell
+        run: ./client/tests/install-test.ps1 -Publish publish
       - uses: actions/upload-artifact@v4
         if: always()
         with:

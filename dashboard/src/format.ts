@@ -48,3 +48,7 @@ export function monitoringNotice(s: { webActivity: boolean; liveView: boolean })
   if (s.liveView) return 'While you play, staff can view this screen. You will see a notice when they do.';
   return '';
 }
+
+export function clock(ms: number | null): string {
+  return ms ? new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
+}

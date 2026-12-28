@@ -8,15 +8,17 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>CafeTimeClient</AssemblyName>
     <RootNamespace>CafeTime.Client</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
 
-    <!-- One .exe with .NET included, so the PCs need nothing else installed -->
+    <!-- .NET is included, so the PCs need nothing else installed. The few native .dll files stay next to the
+         .exe: unpacking them to a temp folder at every start is slower and lets customers touch them. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <DebugType>none</DebugType>
   </PropertyGroup>
 
 </Project>

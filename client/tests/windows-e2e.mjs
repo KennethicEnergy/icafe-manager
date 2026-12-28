@@ -42,15 +42,17 @@ try {
   children.push(spawn('node', ['dist/index.js'], {
     cwd: path.join(root, 'server'),
     stdio: 'inherit',
-    env: { ...process.env, CLIENT_KEY: 'ci-key', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ct-')), OWNER_USERNAME: 'owner', OWNER_PASSWORD: 'ci-password' },
+    env: { ...process.env, CLIENT_KEY: 'ci-client-key', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ct-')), OWNER_USERNAME: 'owner', OWNER_PASSWORD: 'ci-password' },
   }));
   await until('server up', () => fetch(`${base}/api/health`).then(() => true, () => false));
   await call('/api/auth/login', 'POST', { username: 'owner', password: 'ci-password' });
 
-  fs.writeFileSync(path.join(publish, 'config.json'), JSON.stringify({ serverUrl: 'ws://127.0.0.1:4000/ws/client', clientKey: 'ci-key', pcName: 'PC01', testMode: true }));
+  fs.writeFileSync(path.join(publish, 'config.json'), JSON.stringify({ serverUrl: 'ws://127.0.0.1:4000/ws/client', clientKey: 'ci-client-key', pcName: 'PC01', testMode: true }));
+  const startedAt = Date.now();
   children.push(spawn(path.join(publish, 'CafeTimeClient.exe'), { stdio: 'ignore' }));
   const pc = async () => (await call('/api/pcs')).find((p) => p.name === 'PC01');
   await until('PC online', async () => (await pc())?.online, 40);
+  console.log('ok connected', Date.now() - startedAt, 'ms after start (checked every 500 ms)');
 
   await call('/api/settings', 'PUT', { shopName: "Ken's PC Shop", webActivity: true, liveView: true });
   for (const theme of ['classic', 'material', 'liquid-glass']) {
@@ -114,6 +116,15 @@ try {
   assert.equal((await pc()).session, null);
   console.log('ok locks when the session ends');
   admin.close();
+
+  await wait(1000);
+  await call('/api/pcs/PC01/command', 'POST', { action: 'unlock' });
+  await until('unlocked for maintenance', () => ui('exists', 'UsernameBox') === 'no');
+  await wait(1000);
+  shot('maintenance');
+  children[0].kill(); // like pulling the network cable
+  await until('locks itself without the server', () => ui('exists', 'UsernameBox').startsWith('yes'), 90);
+  console.log('ok unlocked PC locks itself when the server is gone');
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

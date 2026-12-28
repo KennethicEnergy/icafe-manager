@@ -1,0 +1,44 @@
+# Does what the shop does on install day, for real, on a throwaway Windows PC (GitHub Actions). Do not run on your own PC.
+param([Parameter(Mandatory = $true)] [string] $Publish)
+$ErrorActionPreference = 'Stop'
+$root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
+function Assert($Condition, [string] $What) { if (-not $Condition) { throw "FAILED: $What" } Write-Host "ok $What" }
+function WaitFor([scriptblock] $Check, [int] $Seconds, [string] $What) {
+    $start = Get-Date
+    while (((Get-Date) - $start).TotalSeconds -lt $Seconds) {
+        $value = try { & $Check } catch { $null }
+        if ($value) { Write-Host "ok $What ($([int]((Get-Date) - $start).TotalSeconds) s)"; return $value }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "FAILED: $What"
+}
+
+# --- server
+& "$root\setup.ps1" -Username 'ken' -Password 'install-day-1#x'
+$login = @{ username = 'ken'; password = 'install-day-1#x' } | ConvertTo-Json
+Invoke-RestMethod http://127.0.0.1:4000/api/auth/login -Method Post -Body $login -ContentType application/json -SessionVariable web | Out-Null
+Assert ((Invoke-WebRequest http://127.0.0.1:4000/ -UseBasicParsing).Content -match '<div id="root">') 'dashboard is served'
+Assert (-not (Select-String "$root\server\.env" -Pattern 'install-day' -Quiet)) 'password is not left in .env'
+& "$root\setup.ps1"
+Invoke-RestMethod http://127.0.0.1:4000/api/auth/login -Method Post -Body $login -ContentType application/json | Out-Null
+Write-Host 'ok running setup again keeps the account'
+
+# --- rental PC
+$usb = "$env:TEMP\usb"
+Copy-Item $Publish $usb -Recurse -Force
+Copy-Item "$root\config.json" "$usb\config.json" -Force
+& "$usb\install.ps1" -LockDown
+function ThisPc { (Invoke-RestMethod http://127.0.0.1:4000/api/pcs -WebSession $web) | Where-Object { $_.name -eq $env:COMPUTERNAME } }
+Start-ScheduledTask -TaskName 'CafeTime Client'
+WaitFor { (ThisPc).online } 60 'installed client connects under its computer name' | Out-Null
+$policy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+Assert ((Get-ItemProperty $policy).DisableTaskMgr -eq 1) 'Task Manager is turned off'
+Get-Process CafeTimeClient | Stop-Process -Force
+WaitFor { Get-Process CafeTimeClient -ErrorAction SilentlyContinue } 90 'a closed client comes back by itself' | Out-Null
+& "$usb\install.ps1" -LockDown
+WaitFor { (ThisPc).online } 90 'installing over the old version works' | Out-Null
+
+& "$usb\uninstall.ps1"
+Assert (-not (Test-Path C:\CafeTime)) 'uninstall removes the client'
+Assert (-not (Get-ItemProperty $policy).DisableTaskMgr) 'uninstall brings Task Manager back'
+Unregister-ScheduledTask -TaskName 'CafeTime Server' -Confirm:$false

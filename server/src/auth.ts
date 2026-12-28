@@ -48,7 +48,7 @@ export function requireStaff(request: FastifyRequest, reply: FastifyReply, role?
     return null;
   }
   if (role === 'owner' && staff.role !== 'owner') {
-    reply.code(403).send({ error: 'Only the owner can do this.' });
+    reply.code(403).send({ error: 'Only the super admin can do this.' });
     return null;
   }
   return staff;

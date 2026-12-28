@@ -295,6 +295,15 @@ internal sealed class AppController : IDisposable
                 }
                 break;
 
+            case ClientState.Maintenance:
+                // The server pings an unlocked PC every 5 s, so pulling the cable does not keep it open.
+                if (DateTime.UtcNow - _connection.LastMessageUtc > ServerSilenceLimit)
+                {
+                    Log.Write("Server silent for 60 s during maintenance: locking.");
+                    EnterLocked("Lost connection to the server. Please call the staff.", reboot: false, closeApps: false);
+                }
+                break;
+
             case ClientState.Locked:
                 // Keep the lock in front, unless one of our own windows (a staff message) has focus.
                 var ownWindowActive = Application.Current.Windows.OfType<Window>().Any(w => w.IsActive);
