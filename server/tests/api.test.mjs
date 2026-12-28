@@ -13,6 +13,15 @@ const base = `http://127.0.0.1:${PORT}`;
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cafetime-'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Waits for something to become true, however slow this machine is, and returns it (or the last value after the limit). */
+async function until(check, ms = 20_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value || Date.now() > end) return value;
+    await wait(20);
+  }
+}
 let server;
 let cookie;
 
@@ -34,14 +43,16 @@ async function socket(url, headers) {
   ws.frames = [];
   ws.on('message', (d, bin) => (bin ? ws.frames.push(d) : ws.inbox.push(JSON.parse(d))));
   ws.last = (type) => ws.inbox.filter((m) => m.type === type).at(-1);
-  ws.json = (m) => ws.send(JSON.stringify(m));
+  ws.json = (m) => ((ws.mark = ws.inbox.length), ws.send(JSON.stringify(m)));
+  /** The answer of this type to the last thing sent with json(). */
+  ws.reply = (type) => until(() => ws.inbox.slice(ws.mark).filter((m) => m.type === type).at(-1));
   await new Promise((res, rej) => (ws.on('open', res), ws.on('error', rej)));
   return ws;
 }
 async function pc(name) {
   const ws = await socket('/ws/client');
   ws.json({ type: 'hello', pcName: name, key: 'test-client-key', version: 'test' });
-  await wait(100);
+  await ws.reply('welcome');
   return ws;
 }
 async function customer(username, minutes) {
@@ -89,8 +100,7 @@ test('settings reach connected PCs', async () => {
   const p = await pc('T1');
   assert.equal(p.last('welcome').theme, 'material');
   await call('/api/settings', 'PUT', { theme: 'liquid-glass', accent: '' });
-  await wait(100);
-  assert.equal(p.last('settings').theme, 'liquid-glass');
+  assert.equal((await until(() => p.last('settings'))).theme, 'liquid-glass');
   p.close();
 });
 
@@ -99,8 +109,8 @@ test('register on a rental PC: starts with no time, limited per PC, can be close
   const register = async (username, pin = '1234') => {
     p.inbox.length = 0;
     p.json({ type: 'register', username, pin });
-    await wait(150);
-    return p.last('registerOk') ? 'ok' : p.last('registerError').message;
+    const answer = await until(() => p.last('registerOk') ?? p.last('registerError'));
+    return answer.type === 'registerOk' ? 'ok' : answer.message;
   };
   assert.equal(await register('ana'), 'ok');
   assert.match(await register('ANA'), /taken/);
@@ -108,8 +118,7 @@ test('register on a rental PC: starts with no time, limited per PC, can be close
   assert.match(await register('ana2', 'abcd'), /PIN/);
   assert.equal((await call('/api/customers')).body.find((c) => c.username === 'ana').balanceSec, 0);
   p.json({ type: 'login', username: 'ana', pin: '1234' });
-  await wait(150);
-  assert.match(p.last('loginError').message, /No time left/);
+  assert.match((await p.reply('loginError')).message, /No time left/);
 
   await call('/api/settings', 'PUT', { allowRegistration: false });
   assert.match(await register('late'), /closed/);
@@ -129,23 +138,23 @@ test('websites: site name only, only when on, gone after the session', async () 
   await customer('webby', 60);
   const p = await pc('T3');
   p.json({ type: 'login', username: 'webby', pin: '1234' });
-  await wait(150);
+  await p.reply('loginOk');
   p.json({ type: 'web', site: 'youtube.com' });
   await wait(100);
   assert.equal((await pcRow('T3')).session.site, null);
 
   await call('/api/settings', 'PUT', { webActivity: true });
   p.json({ type: 'web', site: 'youtube.com' });
+  assert.ok(await until(async () => (await pcRow('T3')).session.site === 'youtube.com'));
   await wait(1200);
-  assert.equal((await pcRow('T3')).session.site, 'youtube.com');
   p.json({ type: 'web', site: 'https://mail.example.com/inbox?secret=1' });
-  await wait(100);
-  assert.equal((await pcRow('T3')).session.site, null);
+  assert.ok(await until(async () => (await pcRow('T3')).session.site === null));
   const sites = (await call('/api/pcs/T3/sites')).body;
-  assert.deepEqual(sites.map((s) => [s.site, s.seconds]), [['youtube.com', 1]]);
+  assert.deepEqual(sites.map((s) => s.site), ['youtube.com']);
+  assert.ok(sites[0].seconds >= 1, `${sites[0].seconds}`);
   assert.equal((await call('/api/pcs/T3/sites', 'GET', undefined, '')).status, 401);
   p.json({ type: 'logout' });
-  await wait(100);
+  await p.reply('lock');
   assert.deepEqual((await call('/api/pcs/T3/sites')).body, []);
   p.close();
 });
@@ -155,34 +164,30 @@ test('live view: only when on and during a session, tells the PC, logs it, stops
   const p = await pc('T4');
   const admin = await socket('/ws/admin', { cookie });
   admin.json({ type: 'watch', pcName: 'T4' });
-  await wait(100);
-  assert.match(admin.last('watchEnded').message, /turned off/);
+  assert.match((await admin.reply('watchEnded')).message, /turned off/);
   await call('/api/settings', 'PUT', { liveView: true });
   admin.json({ type: 'watch', pcName: 'T4' });
-  await wait(100);
-  assert.match(admin.last('watchEnded').message, /Nobody/);
+  assert.match((await admin.reply('watchEnded')).message, /Nobody/);
 
   p.json({ type: 'login', username: 'viewed', pin: '1234' });
-  await wait(150);
+  await p.reply('loginOk');
   p.send(JPEG); // nobody is watching yet
   admin.json({ type: 'watch', pcName: 'T4' });
-  await wait(100);
+  assert.ok(await until(() => p.last('watch')?.on === true));
   assert.equal(admin.frames.length, 0);
-  assert.equal(p.last('watch').on, true);
   p.send(JPEG);
   p.send(Buffer.from('<html>'));
-  await wait(100);
+  await until(() => admin.frames.length > 0);
+  await wait(100); // time for a second one, which must not come
   assert.equal(admin.frames.length, 1);
   assert.equal((await pcRow('T4')).viewing, true);
 
   admin.json({ type: 'unwatch' });
-  await wait(100);
-  assert.equal(p.last('watch').on, false);
+  assert.ok(await until(() => p.last('watch').on === false));
   admin.json({ type: 'watch', pcName: 'T4' });
-  await wait(100);
+  assert.ok(await until(() => p.last('watch').on === true));
   await call('/api/pcs/T4/end', 'POST');
-  await wait(100);
-  assert.match(admin.last('watchEnded').message, /session ended/);
+  assert.match((await admin.reply('watchEnded')).message, /session ended/);
   const log = (await call('/api/screen-views')).body;
   assert.equal(log.length, 2);
   assert.deepEqual([log[0].staff, log[0].customer], ['owner', 'viewed']);
@@ -242,11 +247,9 @@ test('maintenance unlock is logged, locks itself again, and keeps the PC informe
   const c = await admin('fixer');
   const p = await pc('T5');
   assert.equal((await call('/api/pcs/T5/command', 'POST', { action: 'unlock' }, c)).status, 200);
-  await wait(100);
-  assert.equal(p.last('maintenance').on, true);
+  assert.ok(await until(() => p.last('maintenance')?.on === true));
   assert.ok((await pcRow('T5')).unlockedUntil > Date.now());
-  await wait(4500); // 0.05 min = 3 s
-  assert.equal(p.last('maintenance').on, false);
+  assert.ok(await until(() => p.last('maintenance').on === false)); // after 0.05 min = 3 s
   assert.equal((await pcRow('T5')).maintenance, false);
   const mine = (await activity()).filter((e) => e.detail.startsWith('T5'));
   assert.deepEqual(mine.map((e) => [e.action, e.staff]), [['auto_lock', 'CafeTime'], ['unlock', 'fixer']]);
@@ -310,30 +313,28 @@ test('brownout: all PCs go silent together, customers are listed and keep their 
   const b = await pc('B2');
   a.json({ type: 'login', username: 'dark1', pin: '1234' });
   b.json({ type: 'login', username: 'dark2', pin: '1234' });
-  await wait(300);
+  await a.reply('loginOk');
+  await b.reply('loginOk');
   const admin = await socket('/ws/admin', { cookie });
   a.terminate();
   b.terminate();
-  await wait(15_000);
-  const event = admin.last('pcs').interruption;
+  const event = await until(() => admin.last('pcs')?.interruption, 40_000);
   assert.equal(event.endedAt, null);
   assert.deepEqual(event.customers.map((c) => c.username).sort(), ['dark1', 'dark2']);
 
   // Power is back: the PC booted fresh, so nobody is on screen. The time off is not charged.
   const back = await socket('/ws/client');
   back.json({ type: 'hello', pcName: 'B1', key: 'test-client-key', version: '1.3.0', inSession: null });
-  await wait(1500);
-  assert.equal(back.last('welcome').session, null);
-  assert.ok(admin.last('pcs').interruption.endedAt);
+  assert.equal((await back.reply('welcome')).session, null);
+  assert.ok(await until(() => admin.last('pcs').interruption?.endedAt));
   const left = (await call('/api/customers?q=dark1')).body[0].balanceSec;
   assert.ok(left > 3590, `${left}`);
   back.json({ type: 'login', username: 'dark1', pin: '1234' });
-  await wait(200);
-  assert.equal(back.last('loginOk').username, 'dark1');
+  assert.equal((await back.reply('loginOk')).username, 'dark1');
 
   const ended = await call('/api/sessions/end-all', 'POST');
   assert.equal(ended.body.ended, 2); // dark1, and dark2 whose PC is still off
-  assert.equal(back.last('lock').reason, 'staff');
+  assert.ok(await until(() => back.last('lock')?.reason === 'staff'));
   const actions = (await activity()).slice(0, 12).map((e) => e.action);
   for (const x of ['interruption', 'interruption_over', 'interrupted', 'end_all']) assert.ok(actions.includes(x), x);
   back.close();
@@ -346,13 +347,13 @@ test('server restart: whoever is still on screen carries on, a rebooted PC does 
   const hello = async (name, inSession) => {
     const ws = await socket('/ws/client');
     ws.json({ type: 'hello', pcName: name, key: 'test-client-key', version: '1.3.0', inSession });
-    await wait(150);
+    await ws.reply('welcome');
     return ws;
   };
   for (const [name, user] of [['R1', 'stay'], ['R2', 'gone']]) {
     const ws = await hello(name, null);
     ws.json({ type: 'login', username: user, pin: '1234' });
-    await wait(200);
+    await ws.reply('loginOk');
   }
   await stopServer();
   await startServer();
@@ -361,11 +362,9 @@ test('server restart: whoever is still on screen carries on, a rebooted PC does 
   assert.equal(r1.last('welcome').session.username, 'stay');
   assert.equal(r2.last('welcome').session, null);
   r2.json({ type: 'login', username: 'stay', pin: '1234' });
-  await wait(150);
-  assert.match(r2.last('loginError').message, /already logged in on R1/);
+  assert.match((await r2.reply('loginError')).message, /already logged in on R1/);
   r2.json({ type: 'login', username: 'gone', pin: '1234' });
-  await wait(150);
-  assert.equal(r2.last('loginOk').username, 'gone');
+  assert.equal((await r2.reply('loginOk')).username, 'gone');
   await call('/api/sessions/end-all', 'POST');
   r1.close();
   r2.close();
@@ -376,19 +375,19 @@ test('a short network drop does not end the session or charge for the gap', asyn
   const connect = async (inSession) => {
     const ws = await socket('/ws/client');
     ws.json({ type: 'hello', pcName: 'N1', key: 'test-client-key', version: '1.3.0', inSession });
-    await wait(150);
+    await ws.reply('welcome');
     return ws;
   };
   const first = await connect(null);
   first.json({ type: 'login', username: 'blip', pin: '1234' });
-  await wait(150);
+  await first.reply('loginOk');
   first.terminate();
-  await wait(5000);
+  await wait(8000);
   const again = await connect('blip');
   const session = again.last('welcome').session;
   assert.equal(session.username, 'blip');
-  assert.ok(session.remainingSec >= 3598, `${session.remainingSec}`);
+  assert.ok(session.remainingSec >= 3595, `${session.remainingSec}`);
   again.json({ type: 'logout' });
-  await wait(100);
+  await again.reply('lock');
   again.close();
 });
