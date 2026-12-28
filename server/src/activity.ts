@@ -11,6 +11,6 @@ export function logActivity(actor: Pick<StaffUser, 'username' | 'role'> | null, 
     actor?.username ?? 'CafeTime',
     actor?.role ?? 'system',
     action,
-    detail.slice(0, 500),
+    detail.slice(0, 1500),
   );
 }

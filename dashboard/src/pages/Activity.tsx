@@ -7,6 +7,11 @@ const LABELS: Record<string, string> = {
   unlock: 'Unlocked a PC without a customer',
   auto_lock: 'PC locked itself again',
   lock: 'Locked a PC',
+  interruption: 'All PCs stopped responding',
+  interruption_over: 'PCs came back',
+  interrupted: 'A session was cut off',
+  server_start: 'Server started',
+  end_all: 'Ended all sessions',
   end_session: 'Ended a session',
   restart: 'Restarted a PC',
   shutdown: 'Shut down a PC',
@@ -28,7 +33,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** The ones worth a second look. */
-const WATCH = new Set(['unlock', 'free_minutes', 'free_minutes_refused', 'reset_pin', 'login_failed', 'remove_account']);
+const WATCH = new Set(['interruption', 'unlock', 'free_minutes', 'free_minutes_refused', 'reset_pin', 'login_failed', 'remove_account']);
 
 export function ActivityPage() {
   const [events, setEvents] = useState<ActivityEvent[]>([]);

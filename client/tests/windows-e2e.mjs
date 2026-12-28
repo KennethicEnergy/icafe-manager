@@ -39,11 +39,13 @@ async function call(url, method = 'GET', body) {
 
 const children = [];
 try {
-  children.push(spawn('node', ['dist/index.js'], {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-'));
+  const startServer = () => (children[0] = spawn('node', ['dist/index.js'], {
     cwd: path.join(root, 'server'),
     stdio: 'inherit',
-    env: { ...process.env, CLIENT_KEY: 'ci-client-key', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'ct-')), OWNER_USERNAME: 'owner', OWNER_PASSWORD: 'ci-password' },
+    env: { ...process.env, CLIENT_KEY: 'ci-client-key', DATA_DIR: dataDir, OWNER_USERNAME: 'owner', OWNER_PASSWORD: 'ci-password' },
   }));
+  startServer();
   await until('server up', () => fetch(`${base}/api/health`).then(() => true, () => false));
   await call('/api/auth/login', 'POST', { username: 'owner', password: 'ci-password' });
 
@@ -110,6 +112,13 @@ try {
   assert.equal(frames.length, stopped);
   shot('session');
   console.log('ok live view stops');
+
+  children[0].kill();
+  await wait(4000);
+  startServer();
+  await until('session carries on after a server restart', async () => (await pc().catch(() => null))?.session?.username === 'juan23', 40);
+  assert.equal(ui('exists', 'UsernameBox'), 'no');
+  console.log('ok session carries on after a server restart');
 
   await call('/api/pcs/PC01/end', 'POST');
   await until('locked again', () => ui('exists', 'UsernameBox').startsWith('yes'));

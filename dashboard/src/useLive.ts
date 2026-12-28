@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Pc } from './api';
+import type { Interruption, Pc } from './api';
 
 export interface StaffAlert {
   id: string;
@@ -27,6 +27,7 @@ function beep(): void {
 export function useLive(enabled: boolean) {
   const [pcs, setPcs] = useState<Pc[]>([]);
   const [connected, setConnected] = useState(false);
+  const [interruption, setInterruption] = useState<Interruption | null>(null);
   const [alerts, setAlerts] = useState<StaffAlert[]>([]);
   const [frame, setFrame] = useState<string | null>(null);
   const [watchError, setWatchError] = useState('');
@@ -73,7 +74,10 @@ export function useLive(enabled: boolean) {
           showFrame(null);
           setWatchError(msg.message);
         }
-        if (msg.type === 'pcs') setPcs(msg.pcs);
+        if (msg.type === 'pcs') {
+          setPcs(msg.pcs);
+          setInterruption(msg.interruption ?? null);
+        }
         if (msg.type === 'alert' && msg.kind === 'callStaff') {
           beep();
           setAlerts((list) => [{ id: `${msg.pcName}-${msg.at}`, pcName: msg.pcName, username: msg.username, at: msg.at }, ...list].slice(0, 10));
@@ -96,7 +100,7 @@ export function useLive(enabled: boolean) {
   }, [enabled, showFrame]);
 
   const dismiss = (id: string) => setAlerts((list) => list.filter((a) => a.id !== id));
-  return { pcs, connected, alerts, dismiss, frame, watchError, watch };
+  return { interruption, pcs, connected, alerts, dismiss, frame, watchError, watch };
 }
 
 export type Live = ReturnType<typeof useLive>;

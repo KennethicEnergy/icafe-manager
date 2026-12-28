@@ -17,6 +17,9 @@ internal sealed class ServerConnection : IDisposable
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private ClientWebSocket? _socket;
 
+    /// <summary>Who is playing, or null. Sent when connecting, so a session survives a server restart.</summary>
+    public volatile string? CurrentUser;
+
     public event Action<string, JsonElement>? MessageReceived;
     public event Action<bool>? ConnectionChanged;
 
@@ -50,7 +53,7 @@ internal sealed class ServerConnection : IDisposable
                     }
                     _socket = socket;
                     LastMessageUtc = DateTime.UtcNow;
-                    await SendAsync(new { type = "hello", pcName = _config.PcName, key = _config.ClientKey, version = AppInfo.Version });
+                    await SendAsync(new { type = "hello", pcName = _config.PcName, key = _config.ClientKey, version = AppInfo.Version, inSession = CurrentUser });
                     OnUi(() => ConnectionChanged?.Invoke(true));
 
                     using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);

@@ -52,21 +52,27 @@ async function customer(username, minutes) {
 const pcRow = async (name) => (await call('/api/pcs')).body.find((p) => p.name === name);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
 
-before(async () => {
+async function startServer() {
   server = spawn('node', ['dist/index.js'], {
     cwd: root,
     env: { ...process.env, PORT, CLIENT_KEY: 'test-client-key', DATA_DIR: dataDir, OWNER_USERNAME: 'owner', OWNER_PASSWORD: 'test-password', STAFF_UNLOCK_MINUTES: '0.05', OWNER_UNLOCK_MINUTES: '60' },
     stdio: 'inherit',
   });
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 100; i++) {
     try { await fetch(`${base}/api/health`); break; } catch { await wait(100); }
   }
-  cookie = (await call('/api/auth/login', 'POST', { username: 'owner', password: 'test-password' })).cookie;
-});
-after(async () => {
+}
+async function stopServer() {
   const gone = new Promise((r) => server.on('exit', r));
   server.kill();
   await gone;
+}
+before(async () => {
+  await startServer();
+  cookie = (await call('/api/auth/login', 'POST', { username: 'owner', password: 'test-password' })).cookie;
+});
+after(async () => {
+  await stopServer();
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
@@ -295,4 +301,94 @@ test('refuses to start with the example key or password', async () => {
   const password = await start({ CLIENT_KEY: 'a-proper-client-key', OWNER_PASSWORD: 'change-this-password' });
   assert.equal(password.code, 1);
   assert.match(password.text, /OWNER_PASSWORD/);
+});
+
+test('brownout: all PCs go silent together, customers are listed and keep their time', async () => {
+  await customer('dark1', 60);
+  await customer('dark2', 30);
+  const a = await pc('B1');
+  const b = await pc('B2');
+  a.json({ type: 'login', username: 'dark1', pin: '1234' });
+  b.json({ type: 'login', username: 'dark2', pin: '1234' });
+  await wait(300);
+  const admin = await socket('/ws/admin', { cookie });
+  a.terminate();
+  b.terminate();
+  await wait(15_000);
+  const event = admin.last('pcs').interruption;
+  assert.equal(event.endedAt, null);
+  assert.deepEqual(event.customers.map((c) => c.username).sort(), ['dark1', 'dark2']);
+
+  // Power is back: the PC booted fresh, so nobody is on screen. The time off is not charged.
+  const back = await socket('/ws/client');
+  back.json({ type: 'hello', pcName: 'B1', key: 'test-client-key', version: '1.3.0', inSession: null });
+  await wait(1500);
+  assert.equal(back.last('welcome').session, null);
+  assert.ok(admin.last('pcs').interruption.endedAt);
+  const left = (await call('/api/customers?q=dark1')).body[0].balanceSec;
+  assert.ok(left > 3590, `${left}`);
+  back.json({ type: 'login', username: 'dark1', pin: '1234' });
+  await wait(200);
+  assert.equal(back.last('loginOk').username, 'dark1');
+
+  const ended = await call('/api/sessions/end-all', 'POST');
+  assert.equal(ended.body.ended, 2); // dark1, and dark2 whose PC is still off
+  assert.equal(back.last('lock').reason, 'staff');
+  const actions = (await activity()).slice(0, 12).map((e) => e.action);
+  for (const x of ['interruption', 'interruption_over', 'interrupted', 'end_all']) assert.ok(actions.includes(x), x);
+  back.close();
+  admin.close();
+});
+
+test('server restart: whoever is still on screen carries on, a rebooted PC does not', async () => {
+  await customer('stay', 60);
+  await customer('gone', 60);
+  const hello = async (name, inSession) => {
+    const ws = await socket('/ws/client');
+    ws.json({ type: 'hello', pcName: name, key: 'test-client-key', version: '1.3.0', inSession });
+    await wait(150);
+    return ws;
+  };
+  for (const [name, user] of [['R1', 'stay'], ['R2', 'gone']]) {
+    const ws = await hello(name, null);
+    ws.json({ type: 'login', username: user, pin: '1234' });
+    await wait(200);
+  }
+  await stopServer();
+  await startServer();
+  const r1 = await hello('R1', 'stay');
+  const r2 = await hello('R2', null);
+  assert.equal(r1.last('welcome').session.username, 'stay');
+  assert.equal(r2.last('welcome').session, null);
+  r2.json({ type: 'login', username: 'stay', pin: '1234' });
+  await wait(150);
+  assert.match(r2.last('loginError').message, /already logged in on R1/);
+  r2.json({ type: 'login', username: 'gone', pin: '1234' });
+  await wait(150);
+  assert.equal(r2.last('loginOk').username, 'gone');
+  await call('/api/sessions/end-all', 'POST');
+  r1.close();
+  r2.close();
+});
+
+test('a short network drop does not end the session or charge for the gap', async () => {
+  await customer('blip', 60);
+  const connect = async (inSession) => {
+    const ws = await socket('/ws/client');
+    ws.json({ type: 'hello', pcName: 'N1', key: 'test-client-key', version: '1.3.0', inSession });
+    await wait(150);
+    return ws;
+  };
+  const first = await connect(null);
+  first.json({ type: 'login', username: 'blip', pin: '1234' });
+  await wait(150);
+  first.terminate();
+  await wait(5000);
+  const again = await connect('blip');
+  const session = again.last('welcome').session;
+  assert.equal(session.username, 'blip');
+  assert.ok(session.remainingSec >= 3598, `${session.remainingSec}`);
+  again.json({ type: 'logout' });
+  await wait(100);
+  again.close();
 });

@@ -80,6 +80,7 @@ internal sealed class AppController : IDisposable
     {
         var wasSession = _state == ClientState.Session;
         _state = ClientState.Locked;
+        _connection.CurrentUser = null;
         StopMonitoring();
         _notch.Hide();
         _keyboard.Enabled = !_config.TestMode;
@@ -105,6 +106,7 @@ internal sealed class AppController : IDisposable
     private void EnterSession(string username, int remainingSec)
     {
         _state = ClientState.Session;
+        _connection.CurrentUser = username;
         SetRemaining(remainingSec);
         _warned5 = false;
         _warned1 = false;

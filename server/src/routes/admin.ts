@@ -78,6 +78,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return hub.snapshot();
   });
 
+  // For a brownout warning, an internet outage or closing time.
+  app.post('/api/sessions/end-all', async (request, reply) => {
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
+    return { ended: hub.endAllSessions(staff) };
+  });
+
   app.post<{ Params: { name: string } }>('/api/pcs/:name/end', async (request, reply) => {
     const staff = requireStaff(request, reply);
     if (!staff) return;

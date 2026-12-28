@@ -4,7 +4,7 @@
  */
 import type { WebSocket } from 'ws';
 import { config } from './config.js';
-import { db, getSettings, transaction, type CustomerRow, type Settings } from './db.js';
+import { db, getSettings, openSessions, transaction, type CustomerRow, type OpenSession, type Settings } from './db.js';
 import { verifySecret, safeEqual, PC_NAME_RE } from './security.js';
 import { registerCustomer } from './customers.js';
 import type { StaffUser } from './auth.js';
@@ -21,6 +21,12 @@ const PIN_LOCK_MS = 5 * 60_000;
 const REGISTRATIONS_PER_PC = 5;
 const REGISTRATION_WINDOW_MS = 10 * 60_000;
 const CALL_STAFF_COOLDOWN_MS = 30_000;
+/** A PC that has not been heard from this long (heartbeats come every 5 s) counts as silent. */
+const SILENT_MS = 12_000;
+/** PCs that went silent within this long of each other went down together. */
+const TOGETHER_MS = 20_000;
+/** After a server restart, how long PCs still showing a session have to pick it up again. Clients lock at 60 s. */
+const RESUME_WINDOW_MS = 90_000;
 const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/;
 const MAX_SITES = 200;
 /** Skip frames for a dashboard that cannot keep up. */
@@ -72,7 +78,18 @@ export interface PcSnapshot {
   session: { customerId: number; username: string; startedAt: number; remainingSec: number; site: string | null } | null;
 }
 
+export interface Interruption {
+  startedAt: number;
+  endedAt: number | null;
+  pcs: number;
+  customers: { pcName: string; username: string; remainingSec: number }[];
+}
+
 const conns = new Map<string, PcConn>();
+const lastHeard = new Map<string, number>();
+let interruption: Interruption | null = null;
+/** Sessions from before a server restart, waiting for their PC. */
+const resumable = new Map<string, OpenSession>();
 const active = new Map<string, ActiveSession>();
 const adminSockets = new Map<WebSocket, StaffUser>();
 /** Which PC each dashboard is viewing: one at a time. */
@@ -133,6 +150,9 @@ export function endSession(
   if (!session) return false;
   charge(session, Date.now());
   db.prepare(`UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ?`).run(Date.now(), reason, session.sessionId);
+  if (reason === 'offline') {
+    logActivity(null, 'interrupted', `${pcName} (${session.username}), ${timeText(getBalanceMs(session.customerId))} saved`);
+  }
   active.delete(pcName);
   endWatches(pcName, 'The session ended.');
   const reboot = opts.reboot ?? getSettings().rebootOnEnd;
@@ -190,7 +210,9 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
       db.prepare(
         `INSERT INTO pcs (name, first_seen_at, last_seen_at) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
       ).run(pcName, now, now);
+      lastHeard.set(pcName, now);
       const settings = getSettings();
+      resumeOrClose(pcName, msg.inSession);
       const session = active.get(pcName);
       if (session) session.lastChargeAt = now; // don't bill the gap before the reconnect
       send(socket, {
@@ -207,6 +229,7 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
     }
 
     conn.lastHeartbeat = Date.now();
+    lastHeard.set(conn.name, conn.lastHeartbeat);
     switch (type) {
       case 'heartbeat':
         db.prepare(`UPDATE pcs SET last_seen_at = ? WHERE name = ?`).run(conn.lastHeartbeat, conn.name);
@@ -322,13 +345,15 @@ export function startClock(): NodeJS.Timeout {
       const conn = conns.get(session.pcName);
       if (balance <= 0) {
         endSession(session.pcName, 'time_up', { message: 'Your time is up. Thanks for playing!' });
-      } else if (!conn || now - conn.lastHeartbeat > OFFLINE_END_MS) {
+      } else if (now - (lastHeard.get(session.pcName) ?? 0) > OFFLINE_END_MS) {
+        // A dropped connection alone does not end a session: the PC has a minute to come back.
         endSession(session.pcName, 'offline');
-      } else if (now - session.lastPushAt >= TIME_PUSH_MS) {
+      } else if (conn && now - session.lastPushAt >= TIME_PUSH_MS) {
         session.lastPushAt = now;
         send(conn.socket, { type: 'time', remainingSec: Math.floor(balance / 1000) });
       }
     }
+    checkInterruption(now);
     for (const conn of conns.values()) {
       if (conn.unlockedUntil === null) continue;
       if (now >= conn.unlockedUntil) {
@@ -384,12 +409,12 @@ export function broadcastAdmins(message: Record<string, unknown>): void {
 export function broadcastSnapshot(): void {
   lastBroadcast = Date.now();
   if (adminSockets.size === 0) return;
-  broadcastAdmins({ type: 'pcs', pcs: snapshot() });
+  broadcastAdmins({ type: 'pcs', pcs: snapshot(), interruption });
 }
 
 export function addAdminSocket(socket: WebSocket, staff: StaffUser): void {
   adminSockets.set(socket, staff);
-  send(socket, { type: 'pcs', pcs: snapshot() });
+  send(socket, { type: 'pcs', pcs: snapshot(), interruption });
   socket.on('message', (raw, isBinary) => {
     if (isBinary) return;
     let msg: Record<string, unknown>;
@@ -520,6 +545,98 @@ export function messagePc(pcName: string, text: string): boolean {
   return sendToPc(pcName, { type: 'message', text });
 }
 
+function timeText(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`;
+}
+
+// ---------------------------------------------------------------------------
+// Brownouts and restarts
+// ---------------------------------------------------------------------------
+
+/** Call once at startup. Returns how many sessions were running when the server stopped. */
+export function prepareResume(): number {
+  for (const s of openSessions()) resumable.set(s.pc_name, s);
+  const count = resumable.size;
+  setTimeout(() => {
+    for (const s of [...resumable.values()]) closeStale(s);
+  }, RESUME_WINDOW_MS).unref();
+  return count;
+}
+
+function closeStale(s: OpenSession): void {
+  resumable.delete(s.pc_name);
+  db.prepare(`UPDATE sessions SET ended_at = ?, end_reason = 'server_restart' WHERE id = ?`).run(Date.now(), s.id);
+}
+
+/**
+ * A PC says who is playing when it connects. Someone still on screen carries on, also after a server restart.
+ * A PC that was switched off comes back with nobody, so its old session ends and the customer logs in with their PIN.
+ */
+function resumeOrClose(pcName: string, inSession: unknown): void {
+  const old = resumable.get(pcName);
+  if (old) {
+    if (inSession === old.username && !sessionForCustomer(old.customer_id) && !active.has(pcName)) {
+      const now = Date.now();
+      resumable.delete(pcName);
+      active.set(pcName, {
+        sessionId: old.id,
+        customerId: old.customer_id,
+        username: old.username,
+        pcName,
+        startedAt: old.started_at,
+        lastChargeAt: now,
+        lastPushAt: now,
+        site: null,
+        siteSince: now,
+        sites: new Map(),
+      });
+    } else {
+      closeStale(old);
+    }
+  }
+  // Clients before v1.3 do not send inSession; their session carries on as it always did.
+  if (inSession === null && active.has(pcName)) {
+    active.get(pcName)!.lastChargeAt = Date.now(); // the time it was off is not charged
+    endSession(pcName, 'offline', { reboot: false, message: 'This PC was switched off. Your time is saved. Log in again to continue.' });
+  }
+}
+
+/** When every PC goes silent together while people were playing, it is a brownout or the switch, not one bad PC. */
+function checkInterruption(now: number): void {
+  if (lastHeard.size === 0) return;
+  const latest = Math.max(...lastHeard.values());
+  if (now - latest <= SILENT_MS) {
+    if (interruption && interruption.endedAt === null) {
+      interruption.endedAt = latest;
+      logActivity(null, 'interruption_over', `after ${Math.max(1, Math.round((latest - interruption.startedAt) / 60_000))} min`);
+      broadcastSnapshot();
+    }
+    return;
+  }
+  if (interruption && interruption.startedAt === latest) return;
+  const lost = [...lastHeard].filter(([, at]) => latest - at <= TOGETHER_MS).map(([name]) => name);
+  const customers = lost
+    .flatMap((name) => active.get(name) ?? [])
+    .map((s) => ({ pcName: s.pcName, username: s.username, remainingSec: Math.floor(getBalanceMs(s.customerId) / 1000) }));
+  if (lost.length < 2 || customers.length === 0) return;
+  interruption = { startedAt: latest, endedAt: null, pcs: lost.length, customers };
+  logActivity(
+    null,
+    'interruption',
+    `${lost.length} PCs. Playing: ${customers.map((c) => `${c.username} on ${c.pcName} (${timeText(c.remainingSec * 1000)} left)`).join(', ')}`,
+  );
+  broadcastSnapshot();
+}
+
+export function endAllSessions(staff: StaffUser): number {
+  const names = [...active.keys()];
+  if (names.length === 0) return 0;
+  logActivity(staff, 'end_all', names.map(describe).join(', '));
+  for (const name of names) endSession(name, 'staff', { message: 'All sessions were ended by the staff. Your unused time is saved.' });
+  return names.length;
+}
+
 function relock(conn: PcConn): void {
   conn.unlockedUntil = null;
   send(conn.socket, { type: 'maintenance', on: false });
@@ -568,6 +685,7 @@ export function endSessionByStaff(pcName: string, staff: StaffUser): boolean {
 export function forgetPc(pcName: string): string | null {
   if (conns.has(pcName)) return 'Only offline PCs can be removed.';
   db.prepare(`DELETE FROM pcs WHERE name = ?`).run(pcName);
+  lastHeard.delete(pcName);
   broadcastSnapshot();
   return null;
 }
