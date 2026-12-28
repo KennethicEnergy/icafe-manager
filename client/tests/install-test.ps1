@@ -35,8 +35,20 @@ $policy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 Assert ((Get-ItemProperty $policy).DisableTaskMgr -eq 1) 'Task Manager is turned off'
 Get-Process CafeTimeClient | Stop-Process -Force
 WaitFor { Get-Process CafeTimeClient -ErrorAction SilentlyContinue } 90 'a closed client comes back by itself' | Out-Null
+# Several times, and once with the file held open, because Windows does not always let go of it at once.
+foreach ($round in 1..3) {
+    & "$usb\install.ps1" -LockDown
+    Start-ScheduledTask -TaskName 'CafeTime Client'
+    WaitFor { Get-Process CafeTimeClient -ErrorAction SilentlyContinue } 30 "installing over a running copy, round $round" | Out-Null
+}
+Unregister-ScheduledTask -TaskName 'CafeTime Client' -Confirm:$false
+Get-Process CafeTimeClient | Stop-Process -Force
+Start-Sleep -Seconds 3
+$holder = Start-Job { $f = [IO.File]::Open('C:\CafeTime\CafeTimeClient.exe', 'Open', 'Read', 'None'); Start-Sleep -Seconds 8; $f.Close() }
+WaitFor { $holder.State -eq 'Running' } 20 'holding the file open' | Out-Null
+Start-Sleep -Seconds 2
 & "$usb\install.ps1" -LockDown
-WaitFor { (ThisPc).online } 90 'installing over the old version works' | Out-Null
+WaitFor { (ThisPc).online } 90 'installing works while the file is held for a few seconds' | Out-Null
 
 & "$usb\uninstall.ps1"
 Assert (-not (Test-Path C:\CafeTime)) 'uninstall removes the client'

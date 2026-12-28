@@ -40,10 +40,18 @@ Write-Host "Installing to $InstallDir as $env:COMPUTERNAME"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 # Stop the old copy and its watchdog first, or it could start again while the files are being replaced.
 Unregister-ScheduledTask -TaskName 'CafeTime Client' -Confirm:$false -ErrorAction SilentlyContinue
-$running = Get-Process CafeTimeClient -ErrorAction SilentlyContinue
-if ($running) { $running | Stop-Process -Force; $running | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue }
-Copy-Item $exe $InstallDir -Force
-Copy-Item (Join-Path $Source '*.dll') $InstallDir -Force
+# Windows or an antivirus can hold on to the old files for a few seconds after the app closes, so keep trying.
+foreach ($try in 1..30) {
+    Get-Process CafeTimeClient -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    try {
+        Copy-Item $exe, (Join-Path $Source '*.dll') $InstallDir -Force -ErrorAction Stop
+        break
+    }
+    catch {
+        if ($try -eq 30) { throw "Could not replace the files in $InstallDir. Restart this PC and run the installer again. ($($_.Exception.Message))" }
+        Start-Sleep -Seconds 1
+    }
+}
 
 $config = [ordered]@{
     serverUrl      = $ServerUrl
