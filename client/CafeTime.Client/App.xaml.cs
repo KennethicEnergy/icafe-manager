@@ -34,6 +34,7 @@ public partial class App : Application
         var config = ClientConfig.Load();
         Log.Write($"Starting CafeTime client {AppInfo.Version} as {config.PcName}, server {config.ServerUrl}, testMode={config.TestMode}");
         Theme.Apply(null, null);
+        if (!config.TestMode) KeepAwake.On(); // never let a logged-out PC drop to standby
         _controller = new AppController(config);
         _controller.Start();
     }
@@ -44,6 +45,7 @@ public partial class App : Application
         {
             _controller.Dispose();
             Taskbar.SetVisible(true); // only the copy that hid it shows it again
+            KeepAwake.Off();
         }
         if (_ownsMutex) _mutex?.ReleaseMutex();
         _mutex?.Dispose();

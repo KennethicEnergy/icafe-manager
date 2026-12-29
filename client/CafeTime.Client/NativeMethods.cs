@@ -70,6 +70,42 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [Flags]
+    public enum ExecutionState : uint
+    {
+        Continuous = 0x80000000,
+        SystemRequired = 0x00000001,
+        DisplayRequired = 0x00000002,
+    }
+
+    [DllImport("kernel32.dll")]
+    public static extern ExecutionState SetThreadExecutionState(ExecutionState esFlags);
+}
+
+/// <summary>Keeps the PC and its monitor awake the whole time CafeTime runs, so a logged-out PC never drops to standby.</summary>
+internal static class KeepAwake
+{
+    public static void On()
+    {
+        try
+        {
+            NativeMethods.SetThreadExecutionState(
+                NativeMethods.ExecutionState.Continuous
+                | NativeMethods.ExecutionState.SystemRequired
+                | NativeMethods.ExecutionState.DisplayRequired);
+        }
+        catch (Exception ex)
+        {
+            Log.Write("KeepAwake failed: " + ex.Message);
+        }
+    }
+
+    public static void Off()
+    {
+        try { NativeMethods.SetThreadExecutionState(NativeMethods.ExecutionState.Continuous); }
+        catch { /* shutting down anyway */ }
+    }
 }
 
 /// <summary>Swallows Windows key, Alt+Tab, Alt+Esc, Ctrl+Esc and Alt+F4 while the PC is locked.</summary>

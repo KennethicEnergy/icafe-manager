@@ -77,6 +77,14 @@ Register-ScheduledTask -TaskName 'CafeTime Client' -Action $action -Trigger $atL
     -Principal $principal -Settings $settings -Force | Out-Null
 Write-Host 'Scheduled task "CafeTime Client" created.'
 
+# Never sleep or turn the monitor off: a rental PC must stay awake between customers.
+# CafeTime also enforces this while it runs; this covers the moments before it loads.
+foreach ($pc in 'powercfg /change standby-timeout-ac 0', 'powercfg /change monitor-timeout-ac 0',
+    'powercfg /change disk-timeout-ac 0', 'powercfg /change hibernate-timeout-ac 0', 'powercfg /hibernate off') {
+    cmd /c $pc 2>$null | Out-Null
+}
+Write-Host 'Sleep and monitor timeout turned off.'
+
 function Set-Policy([string] $Path, [string] $Name) {
     # Create the key only if missing: New-Item -Force on an existing key would wipe its other values.
     if (-not (Test-Path $Path)) { New-Item -Path $Path | Out-Null }
