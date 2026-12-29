@@ -32,7 +32,7 @@ public partial class LockWindow : Window
 
     public event Action<string, string>? LoginRequested;
     public event Action<SignUp>? RegisterRequested;
-    public event Action<SignUp>? NewPinRequested;
+    public event Action<string, string>? NewPinRequested;
     public event Action? ExitRequested;
 
     public LockWindow(bool testMode)
@@ -93,6 +93,26 @@ public partial class LockWindow : Window
     {
         SwitchModeButton.Visibility = _mode != Mode.Login || _canRegister ? Visibility.Visible : Visibility.Collapsed;
         ForgotButton.Visibility = _mode == Mode.Login && _canAskPin ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Shows the top payers this month, names already masked by the server. Empty hides the board.</summary>
+    public void SetTopLoaders(IReadOnlyList<(string Name, int Pesos)> loaders)
+    {
+        TopLoadersList.Children.Clear();
+        TopLoadersPanel.Visibility = loaders.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var rank = 0;
+        foreach (var loader in loaders)
+        {
+            rank++;
+            var row = new System.Windows.Controls.DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+            var left = new TextBlock { Text = $"{rank}.  {loader.Name}", FontSize = 14 };
+            var right = new TextBlock { Text = "₱" + loader.Pesos.ToString("N0"), FontSize = 14, FontWeight = FontWeights.SemiBold };
+            right.SetResourceReference(ForegroundProperty, "TextSecondary");
+            System.Windows.Controls.DockPanel.SetDock(right, System.Windows.Controls.Dock.Right);
+            row.Children.Add(right);
+            row.Children.Add(left);
+            TopLoadersList.Children.Add(row);
+        }
     }
 
     /// <summary>Tells customers what staff can see before they log in. Same words as dashboard/src/format.ts.</summary>
@@ -198,11 +218,19 @@ public partial class LockWindow : Window
         SubmitButton.Content = mode switch { Mode.Register => "Create account", Mode.ForgotPin => "Send to the staff", _ => "Log in" };
         SwitchModeButton.Content = login ? "New here? Create an account" : "Back to log in";
         PinLabel.Text = mode == Mode.ForgotPin ? "New PIN" : "PIN";
-        WhyText.Text = mode == Mode.Register ? "Only the staff see your name and birth date. They use them to check it is you if you forget your PIN." : "";
-        WhyText.Visibility = mode == Mode.Register ? Visibility.Visible : Visibility.Collapsed;
-        DetailsPanel.Visibility = login ? Visibility.Collapsed : Visibility.Visible;
-        ConfirmPanel.Visibility = DetailsPanel.Visibility;
-        ConfirmColumn.Width = login ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        // Name and birth date are only for sign-up. A reset just needs the username and the PIN they want;
+        // the staff check the name and birth date against the person at the counter.
+        DetailsPanel.Visibility = mode == Mode.Register ? Visibility.Visible : Visibility.Collapsed;
+        var twoPins = mode != Mode.Login;
+        ConfirmPanel.Visibility = twoPins ? Visibility.Visible : Visibility.Collapsed;
+        ConfirmColumn.Width = twoPins ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        WhyText.Text = mode switch
+        {
+            Mode.Register => "Only the staff see your name and birth date. They use them to check it is you if you forget your PIN.",
+            Mode.ForgotPin => "Pick a new PIN, then go to the counter. The staff turn it on once they have checked your name and birth date.",
+            _ => "",
+        };
+        WhyText.Visibility = mode == Mode.Login ? Visibility.Collapsed : Visibility.Visible;
         FullNameBox.Clear();
         BirthDateBox.Clear();
         ConfirmPinBox.Clear();
@@ -231,7 +259,7 @@ public partial class LockWindow : Window
         var username = UsernameBox.Text.Trim();
         var pin = PinBox.Password;
 
-        if (_mode != Mode.Login)
+        if (_mode == Mode.Register)
         {
             if (!UsernamePattern.IsMatch(username)) { ShowError("Username: 3 to 20 letters, numbers or _"); return; }
             var fullName = Regex.Replace(FullNameBox.Text.Trim(), @"\s+", " ");
@@ -244,9 +272,15 @@ public partial class LockWindow : Window
             if (!PinPattern.IsMatch(pin)) { ShowError("PIN: 4 to 6 digits"); return; }
             if (pin != ConfirmPinBox.Password) { ShowError("The two PINs are different."); return; }
             SetBusy(true);
-            var form = new SignUp(username, pin, fullName, born.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            if (_mode == Mode.Register) RegisterRequested?.Invoke(form);
-            else NewPinRequested?.Invoke(form);
+            RegisterRequested?.Invoke(new SignUp(username, pin, fullName, born.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        }
+        else if (_mode == Mode.ForgotPin)
+        {
+            if (!UsernamePattern.IsMatch(username)) { ShowError("Username: 3 to 20 letters, numbers or _"); return; }
+            if (!PinPattern.IsMatch(pin)) { ShowError("New PIN: 4 to 6 digits"); return; }
+            if (pin != ConfirmPinBox.Password) { ShowError("The two PINs are different."); return; }
+            SetBusy(true);
+            NewPinRequested?.Invoke(username, pin);
         }
         else
         {

@@ -39,6 +39,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
   const [forgotPin, setForgotPin] = useState(settings.forgotPin);
   const [printing, setPrinting] = useState(settings.printing);
   const [printEmail, setPrintEmail] = useState(settings.printEmail);
+  const [topSpenders, setTopSpenders] = useState(settings.topSpenders);
   const [store, setStore] = useState(settings.store);
   const [storeName, setStoreName] = useState(settings.storeName);
 
@@ -63,7 +64,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
     const freeMinutesPerDay = Number(freeMinutes);
     if (freeMinutes === '' || !Number.isInteger(freeMinutesPerDay) || freeMinutesPerDay < 0) return setError('Free minutes per day must be a whole number, or 0.');
     try {
-      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd, theme, accent, allowRegistration, webActivity, liveView, freeMinutesPerDay, forgotPin, printing, printEmail, store, storeName } }));
+      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd, theme, accent, allowRegistration, webActivity, liveView, freeMinutesPerDay, forgotPin, printing, printEmail, store, storeName, topSpenders } }));
       setError('');
       setSaved(true);
     } catch (err) {
@@ -188,6 +189,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
           <Toggle label="Show which website is open" hint="The site name only, such as youtube.com. Cleared when the session ends." checked={webActivity} onChange={setWebActivity} />
           <Toggle label="Let staff view a PC's screen" hint="Only during a session. The customer sees a notice, nothing is recorded, and each view is logged here." checked={liveView} onChange={setLiveView} />
           {(webActivity || liveView) && <p className="text-xs text-zinc-600">Customers will read: "{monitoringNotice({ webActivity, liveView })}"</p>}
+          <Toggle label="Show a top-loaders board on the lock screen" hint="A short leaderboard of who loaded the most this month. Usernames are masked (e.g. ma**o)." checked={topSpenders} onChange={setTopSpenders} />
         </fieldset>
 
         <ErrorText>{error}</ErrorText>

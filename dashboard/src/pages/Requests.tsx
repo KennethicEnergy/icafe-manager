@@ -85,7 +85,7 @@ export function RequestsPage({ waiting, printEmail, store, storeName }: { waitin
               <p className="mt-0.5 text-sm text-zinc-600">
                 {p.fullName} · born {birthday(p.birthDate)} ({p.age}) · asked on {p.pcName}, {timeAgo(p.createdAt)}
               </p>
-              <p className="mt-1 text-sm">They typed the right name and birth date. Check that the person at the counter fits before you approve.</p>
+              <p className="mt-1 text-sm">Ask the customer for their full name and birth date. Approve the new PIN only if they match what is shown here.</p>
               <div className="mt-2 flex gap-2">
                 <Button variant="primary" onClick={() => act(`/api/pin-requests/${p.id}`, { approve: true })}>
                   Approve new PIN

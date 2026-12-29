@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type PublicShop, type Settings, type Staff } from './api';
-import { useLive, type AlertKind } from './useLive';
+import { useLive, type AlertKind, type StaffAlert } from './useLive';
 import { applyTheme } from './theme';
 import { Login } from './pages/Login';
 import { PcsPage } from './pages/Pcs';
@@ -29,6 +29,57 @@ const ALERT_TEXT: Record<AlertKind, string> = {
   print: 'sent a file to print',
   order: 'ordered merienda',
 };
+
+function AlertBanner({ alert: a, onDismiss }: { alert: StaffAlert; onDismiss: () => void }) {
+  const [reply, setReply] = useState('');
+  const [sent, setSent] = useState(false);
+  const canReply = a.kind === 'callStaff';
+  const send = async () => {
+    if (!reply.trim()) return;
+    try {
+      await api(`/api/pcs/${encodeURIComponent(a.pcName)}/message`, { method: 'POST', body: { text: reply } });
+      setSent(true);
+      setTimeout(onDismiss, 1200);
+    } catch {
+      /* the PC may have gone offline; the banner stays so staff can go over */
+    }
+  };
+  return (
+    <div className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900">
+      <div className="flex items-center justify-between gap-3">
+        <span>
+          <strong>{a.pcName}</strong> {ALERT_TEXT[a.kind]}{a.username ? ` (${a.username})` : ''} ·{' '}
+          {new Date(a.at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}
+        </span>
+        {a.kind === 'print' || a.kind === 'pinRequest' || a.kind === 'order' ? (
+          <a href="#requests" onClick={onDismiss} className="shrink-0 font-medium underline">
+            Open
+          </a>
+        ) : (
+          <button onClick={onDismiss} className="shrink-0 font-medium underline">
+            Done
+          </button>
+        )}
+      </div>
+      {canReply && !sent && (
+        <div className="mt-2 flex gap-2">
+          <input
+            className="min-w-0 flex-1 bg-white"
+            placeholder="Reply on their screen (e.g. Coming, one moment)"
+            value={reply}
+            maxLength={300}
+            onChange={(e) => setReply(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && send()}
+          />
+          <button onClick={send} className="shrink-0 rounded-lg bg-amber-800 px-3 py-1.5 font-medium text-white">
+            Send
+          </button>
+        </div>
+      )}
+      {sent && <p className="mt-2 text-xs">Reply sent to {a.pcName}.</p>}
+    </div>
+  );
+}
 
 function tabFromHash(): Tab {
   const id = location.hash.replace('#', '') as Tab;
@@ -106,21 +157,7 @@ export default function App() {
       {live.alerts.length > 0 && (
         <div className="space-y-2 px-4 pt-3">
           {live.alerts.map((a) => (
-            <div key={a.id} className="flex items-center justify-between rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900">
-              <span>
-                <strong>{a.pcName}</strong> {ALERT_TEXT[a.kind]}{a.username ? ` (${a.username})` : ''} ·{' '}
-                {new Date(a.at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}
-              </span>
-              {a.kind === 'print' || a.kind === 'pinRequest' ? (
-                <a href="#requests" onClick={() => live.dismiss(a.id)} className="font-medium underline">
-                  Open
-                </a>
-              ) : (
-                <button onClick={() => live.dismiss(a.id)} className="font-medium underline">
-                  Done
-                </button>
-              )}
-            </div>
+            <AlertBanner key={a.id} alert={a} onDismiss={() => live.dismiss(a.id)} />
           ))}
         </div>
       )}

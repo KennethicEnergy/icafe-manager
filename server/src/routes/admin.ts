@@ -235,6 +235,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       }
     });
     hub.onBalanceChanged(customerId);
+    if (pesos > 0 && getSettings().topSpenders) hub.pushClientSettings();
     return publicCustomer(db.prepare(`SELECT * FROM customers WHERE id = ?`).get(customerId) as unknown as CustomerRow);
   });
 
@@ -395,7 +396,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'Check the email address for printing.' });
     }
     const storeName = String(body.storeName ?? current.storeName).trim().slice(0, 30) || 'Merienda';
-    const flag = (key: 'store' | 'forgotPin' | 'printing' | 'rebootOnEnd' | 'allowRegistration' | 'webActivity' | 'liveView') =>
+    const flag = (key: 'topSpenders' | 'store' | 'forgotPin' | 'printing' | 'rebootOnEnd' | 'allowRegistration' | 'webActivity' | 'liveView') =>
       body[key] === undefined ? current[key] : Boolean(body[key]);
     const settings: Settings = {
       shopName,
@@ -413,6 +414,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       forgotPin: flag('forgotPin'),
       store: flag('store'),
       storeName,
+      topSpenders: flag('topSpenders'),
     };
     saveSettings(settings);
     const changes = (Object.keys(settings) as (keyof Settings)[])

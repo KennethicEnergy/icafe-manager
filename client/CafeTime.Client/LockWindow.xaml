@@ -68,6 +68,15 @@
                 </StackPanel>
             </Border>
 
+            <Border x:Name="TopLoadersPanel" HorizontalAlignment="Left" VerticalAlignment="Center" Width="248" Margin="48,0,0,0"
+                    Background="{DynamicResource CardBg}" CornerRadius="{DynamicResource CardRadius}" BorderBrush="{DynamicResource CardLine}"
+                    BorderThickness="1" Padding="20,16" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="TopLoadersTitle" Text="Top loaders this month" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,10" />
+                    <StackPanel x:Name="TopLoadersList" />
+                </StackPanel>
+            </Border>
+
             <StackPanel VerticalAlignment="Bottom" Margin="40,0,40,24">
             <TextBlock x:Name="RateText" HorizontalAlignment="Center"
                        Foreground="{DynamicResource TextSecondary}" FontSize="16" Text="Pay at the counter to load time" />

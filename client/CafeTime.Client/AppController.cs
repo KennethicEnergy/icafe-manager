@@ -65,8 +65,8 @@ internal sealed class AppController : IDisposable
         _lock.LoginRequested += (username, pin) => _connection.Send(new { type = "login", username, pin });
         _lock.RegisterRequested += form =>
             _connection.Send(new { type = "register", username = form.Username, pin = form.Pin, fullName = form.FullName, birthDate = form.BirthDate });
-        _lock.NewPinRequested += form =>
-            _connection.Send(new { type = "forgotPin", username = form.Username, pin = form.Pin, fullName = form.FullName, birthDate = form.BirthDate });
+        _lock.NewPinRequested += (username, newPin) =>
+            _connection.Send(new { type = "forgotPin", username, pin = newPin });
         _lock.ExitRequested += ExitForTesting;
         _notch.LogoutRequested += OnLogoutRequested;
         _notch.PrintRequested += OpenPrint;
@@ -217,6 +217,7 @@ internal sealed class AppController : IDisposable
         _storeName = Str(msg, "storeName") ?? "Merienda";
         _notch.SetStore(Bool(msg, "store"), _storeName);
         _menu = ReadMenu(msg);
+        _lock.SetTopLoaders(ReadTopLoaders(msg));
         // A v1.0 server does not send this; sign-up was always on there.
         _lock.SetRegistration(!msg.TryGetProperty("allowRegistration", out _) || Bool(msg, "allowRegistration"));
         _webActivityOn = Bool(msg, "webActivity");
@@ -442,6 +443,18 @@ internal sealed class AppController : IDisposable
 
     private static bool Bool(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    private static IReadOnlyList<(string, int)> ReadTopLoaders(JsonElement msg)
+    {
+        if (!msg.TryGetProperty("topLoaders", out var items) || items.ValueKind != JsonValueKind.Array) return Array.Empty<(string, int)>();
+        var list = new List<(string, int)>();
+        foreach (var item in items.EnumerateArray())
+        {
+            var name = Str(item, "name");
+            if (!string.IsNullOrEmpty(name)) list.Add((name, Int(item, "pesos")));
+        }
+        return list;
+    }
 
     private static IReadOnlyList<OrderWindow.Item> ReadMenu(JsonElement msg)
     {
