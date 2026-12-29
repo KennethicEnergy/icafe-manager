@@ -52,3 +52,12 @@ export function monitoringNotice(s: { webActivity: boolean; liveView: boolean })
 export function clock(ms: number | null): string {
   return ms ? new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
 }
+
+/** "2011-02-28" → "Feb 28, 2011" */
+export function birthday(iso: string | null): string {
+  return iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+}
+
+export function fileSize(bytes: number): string {
+  return bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}

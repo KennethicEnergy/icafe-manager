@@ -18,6 +18,9 @@ export interface CustomerRow {
   id: number;
   username: string;
   pin_hash: string;
+  full_name: string | null;
+  /** yyyy-mm-dd */
+  birth_date: string | null;
   balance_ms: number;
   banned: number;
   failed_attempts: number;
@@ -54,6 +57,10 @@ export interface Settings {
   liveView: boolean;
   /** Free minutes each admin may give per day. The super admin has no limit. */
   freeMinutesPerDay: number;
+  /** Customers can send files to print from the notch. */
+  printing: boolean;
+  /** Shown to customers as the other way to send a file, or empty. */
+  printEmail: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -70,6 +77,8 @@ export const DEFAULT_SETTINGS: Settings = {
   webActivity: false,
   liveView: false,
   freeMinutesPerDay: 30,
+  printing: true,
+  printEmail: '',
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -163,6 +172,29 @@ CREATE TABLE IF NOT EXISTS cash_counts (
   counted REAL NOT NULL,
   note TEXT
 );
+CREATE TABLE IF NOT EXISTS pin_requests (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL UNIQUE REFERENCES customers(id),
+  pc_name TEXT NOT NULL,
+  pin_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS print_jobs (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  username TEXT NOT NULL,
+  pc_name TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  copies INTEGER NOT NULL,
+  color INTEGER NOT NULL,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'printed', 'cancelled')),
+  created_at INTEGER NOT NULL,
+  handled_at INTEGER,
+  handled_by TEXT,
+  file_gone INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -176,6 +208,12 @@ if (!topupColumns.some((c) => c.name === 'staff_name')) {
     ALTER TABLE topups ADD COLUMN staff_name TEXT;
     UPDATE topups SET staff_name = (SELECT username FROM staff WHERE staff.id = topups.staff_id);
   `);
+}
+
+// v1.4: name and birth date, to check who is asking for a new PIN. Older accounts have none until staff add them.
+const customerColumns = db.prepare(`PRAGMA table_info(customers)`).all() as unknown as { name: string }[];
+if (!customerColumns.some((c) => c.name === 'full_name')) {
+  db.exec(`ALTER TABLE customers ADD COLUMN full_name TEXT; ALTER TABLE customers ADD COLUMN birth_date TEXT;`);
 }
 
 export function getSettings(): Settings {

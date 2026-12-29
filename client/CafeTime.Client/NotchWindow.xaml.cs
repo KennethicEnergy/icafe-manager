@@ -18,9 +18,11 @@ public partial class NotchWindow : Window
     private readonly DispatcherTimer _callStaffTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private bool _logoutArmed;
     private bool _allowClose;
+    private bool _printing;
 
     public event Action? LogoutRequested;
     public event Action? CallStaffRequested;
+    public event Action? PrintRequested;
 
     public NotchWindow()
     {
@@ -69,6 +71,7 @@ public partial class NotchWindow : Window
         TimeText.Visibility = Visibility.Visible;
         LogoutButton.Visibility = Visibility.Visible;
         CallStaffButton.Visibility = Visibility.Visible;
+        PrintButton.Visibility = _printing ? Visibility.Visible : Visibility.Collapsed;
         DisarmLogout();
         NoticeText.Visibility = Visibility.Collapsed;
         SetShell(null);
@@ -85,6 +88,7 @@ public partial class NotchWindow : Window
         TimeText.Visibility = Visibility.Collapsed;
         LogoutButton.Visibility = Visibility.Collapsed;
         CallStaffButton.Visibility = Visibility.Collapsed;
+        PrintButton.Visibility = Visibility.Collapsed;
         SetShell(WarnBrush);
         SetViewing(false);
         Collapse();
@@ -156,6 +160,19 @@ public partial class NotchWindow : Window
         _logoutArmed = false;
         _logoutConfirmTimer.Stop();
         LogoutButton.Content = LogoutLabel;
+    }
+
+    /// <summary>Shows or hides "Print a file", as set on the dashboard.</summary>
+    public void SetPrinting(bool on)
+    {
+        _printing = on;
+        if (LogoutButton.Visibility == Visibility.Visible) PrintButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Print_Click(object sender, RoutedEventArgs e)
+    {
+        Collapse();
+        PrintRequested?.Invoke();
     }
 
     private void CallStaff_Click(object sender, RoutedEventArgs e)

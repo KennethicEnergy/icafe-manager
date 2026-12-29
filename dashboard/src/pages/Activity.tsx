@@ -21,6 +21,13 @@ const LABELS: Record<string, string> = {
   free_minutes_refused: 'Tried to give more free minutes than allowed',
   remove_minutes: 'Removed minutes',
   reset_pin: 'Reset a PIN',
+  approve_pin: 'Approved a new PIN',
+  refuse_pin: 'Refused a new PIN',
+  pin_request_failed: 'New PIN asked with wrong details',
+  edit_details: "Changed a customer's name or birth date",
+  printed: 'Printed a file',
+  cancel_print: 'Cancelled a print',
+  reopen_print: 'Put a print back in the list',
   ban: 'Banned a customer',
   unban: 'Unbanned a customer',
   create_customer: 'Created a customer',
@@ -34,7 +41,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** The ones worth a second look. */
-const WATCH = new Set(['interruption', 'restart_failed', 'unlock', 'free_minutes', 'free_minutes_refused', 'reset_pin', 'login_failed', 'remove_account']);
+const WATCH = new Set(['interruption', 'restart_failed', 'unlock', 'free_minutes', 'free_minutes_refused', 'reset_pin', 'edit_details', 'pin_request_failed', 'login_failed', 'remove_account']);
 
 export function ActivityPage() {
   const [events, setEvents] = useState<ActivityEvent[]>([]);

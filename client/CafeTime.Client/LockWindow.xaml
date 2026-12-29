@@ -11,102 +11,6 @@
         Foreground="{DynamicResource TextPrimary}"
         FontFamily="Segoe UI"
         FontSize="15">
-    <Window.Resources>
-        <Style x:Key="Input" TargetType="TextBox">
-            <Setter Property="Background" Value="{DynamicResource InputBg}" />
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource InputLine}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="10,9" />
-            <Setter Property="FontSize" Value="17" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TextBox">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource InputRadius}">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter Property="BorderBrush" Value="{DynamicResource InputFocus}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PinInput" TargetType="PasswordBox">
-            <Setter Property="Background" Value="{DynamicResource InputBg}" />
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource InputLine}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="10,9" />
-            <Setter Property="FontSize" Value="17" />
-            <Setter Property="MaxLength" Value="6" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="PasswordBox">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource InputRadius}">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter Property="BorderBrush" Value="{DynamicResource InputFocus}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="Primary" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource ButtonBg}" />
-            <Setter Property="Foreground" Value="{DynamicResource ButtonText}" />
-            <Setter Property="FontSize" Value="16" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ButtonRadius}" Padding="12">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource ButtonHover}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bg" Property="Opacity" Value="0.45" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="Link" TargetType="Button">
-            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <ContentPresenter x:Name="Text" />
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
 
     <Grid>
         <!-- Sized and placed over the primary monitor by code; the window itself covers every monitor. -->
@@ -119,23 +23,39 @@
                 </StackPanel>
             </DockPanel>
 
-            <Border x:Name="Card" Width="400" Background="{DynamicResource CardBg}" CornerRadius="{DynamicResource CardRadius}" Padding="32"
+            <Border x:Name="Card" Width="400" Background="{DynamicResource CardBg}" CornerRadius="{DynamicResource CardRadius}" Padding="32,28"
                     BorderBrush="{DynamicResource CardLine}" BorderThickness="1"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                     <TextBlock x:Name="TitleText" Text="Log in" FontSize="26" FontWeight="SemiBold" />
-                    <TextBlock x:Name="SubtitleText" Text="Use your username and PIN" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,22" />
+                    <TextBlock x:Name="SubtitleText" Text="Use your username and PIN" Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,18" TextWrapping="Wrap" />
 
-                    <TextBlock Text="Username" Foreground="{DynamicResource TextSecondary}" FontSize="13" Margin="0,0,0,6" />
+                    <TextBlock Text="Username" Style="{StaticResource Label}" Margin="0,0,0,6" />
                     <TextBox x:Name="UsernameBox" Style="{StaticResource Input}" MaxLength="20" />
 
-                    <TextBlock Text="PIN" Foreground="{DynamicResource TextSecondary}" FontSize="13" Margin="0,14,0,6" />
-                    <PasswordBox x:Name="PinBox" Style="{StaticResource PinInput}" />
-
-                    <StackPanel x:Name="ConfirmPanel" Visibility="Collapsed">
-                        <TextBlock Text="Type the PIN again" Foreground="{DynamicResource TextSecondary}" FontSize="13" Margin="0,14,0,6" />
-                        <PasswordBox x:Name="ConfirmPinBox" Style="{StaticResource PinInput}" />
+                    <StackPanel x:Name="DetailsPanel" Visibility="Collapsed">
+                        <TextBlock Text="Full name" Style="{StaticResource Label}" />
+                        <TextBox x:Name="FullNameBox" Style="{StaticResource Input}" MaxLength="60" />
+                        <TextBlock Text="Birth date (month/day/year, like 01/31/2010)" Style="{StaticResource Label}" />
+                        <TextBox x:Name="BirthDateBox" Style="{StaticResource Input}" MaxLength="10" />
                     </StackPanel>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition x:Name="ConfirmColumn" Width="0" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="PinLabel" Text="PIN" Style="{StaticResource Label}" />
+                            <PasswordBox x:Name="PinBox" Style="{StaticResource PinInput}" />
+                        </StackPanel>
+                        <StackPanel x:Name="ConfirmPanel" Grid.Column="1" Margin="10,0,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Type it again" Style="{StaticResource Label}" />
+                            <PasswordBox x:Name="ConfirmPinBox" Style="{StaticResource PinInput}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock x:Name="WhyText" Style="{StaticResource Label}" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
 
                     <TextBlock x:Name="MessageText" TextWrapping="Wrap" Margin="0,16,0,0" Visibility="Collapsed" />
 
@@ -143,6 +63,8 @@
                             IsDefault="True" Click="Submit_Click" />
                     <Button x:Name="SwitchModeButton" Content="New here? Create an account" Style="{StaticResource Link}"
                             Margin="0,16,0,0" Click="SwitchMode_Click" />
+                    <Button x:Name="ForgotButton" Content="Forgot your PIN?" Style="{StaticResource Link}"
+                            Margin="0,10,0,0" Click="Forgot_Click" Visibility="Collapsed" />
                 </StackPanel>
             </Border>
 

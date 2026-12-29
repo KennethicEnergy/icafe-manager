@@ -25,6 +25,7 @@ export interface Pc {
 export interface Customer {
   id: number;
   username: string;
+  fullName: string | null;
   balanceSec: number;
   banned: boolean;
   createdAt: number;
@@ -33,6 +34,8 @@ export interface Customer {
 }
 
 export interface CustomerDetail extends Customer {
+  birthDate: string | null;
+  age: number | null;
   sessions: { id: number; pcName: string; startedAt: number; endedAt: number | null; usedSec: number; endReason: string | null }[];
   topups: { id: number; pesos: number; addedSec: number; note: string | null; createdAt: number; staff: string | null }[];
 }
@@ -53,6 +56,8 @@ export interface Settings {
   webActivity: boolean;
   liveView: boolean;
   freeMinutesPerDay: number;
+  printing: boolean;
+  printEmail: string;
 }
 
 export type PublicShop = Pick<Settings, 'shopName' | 'theme' | 'accent'>;
@@ -68,6 +73,34 @@ export interface Interruption {
   endedAt: number | null;
   pcs: number;
   customers: { pcName: string; username: string; remainingSec: number }[];
+}
+
+export interface PinRequest {
+  id: number;
+  customerId: number;
+  username: string;
+  fullName: string;
+  birthDate: string;
+  age: number;
+  pcName: string;
+  createdAt: number;
+}
+
+export interface PrintJob {
+  id: number;
+  customerId: number;
+  username: string;
+  pcName: string;
+  fileName: string;
+  bytes: number;
+  copies: number;
+  color: boolean;
+  note: string | null;
+  status: 'waiting' | 'printed' | 'cancelled';
+  createdAt: number;
+  handledBy: string | null;
+  hasFile: boolean;
+  opensInBrowser: boolean;
 }
 
 export interface CashCount {

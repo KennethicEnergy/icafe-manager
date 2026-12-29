@@ -5,6 +5,11 @@ SERVER PC (one PC only)
 2. Give this PC a fixed address in the router (example: 192.168.0.10).
 3. Double-click setup.cmd in this folder. Wait for "Done".
 
+UPDATING TO A NEW VERSION
+1. On the server PC, extract the new CafeTime.zip and double-click its setup.cmd.
+   It finds your old CafeTime and keeps all accounts, sales and settings.
+2. Then do "Each rental PC" below again with the new RentalPC folder.
+
 EACH RENTAL PC (PC01 to PC10)
 Run setup.cmd on the server first. It fills in the RentalPC folder.
 1. Turn off Shadow Defender's Shadow Mode and restart.

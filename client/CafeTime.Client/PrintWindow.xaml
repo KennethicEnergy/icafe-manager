@@ -1,0 +1,49 @@
+<Window x:Class="CafeTime.Client.PrintWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Print a file"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        SizeToContent="Height"
+        Width="460"
+        Topmost="True"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource ScreenBg}"
+        Foreground="{DynamicResource TextPrimary}"
+        FontFamily="Segoe UI"
+        FontSize="15">
+    <Border Background="{DynamicResource CardBg}" Padding="28,24" MouseLeftButtonDown="Drag">
+        <StackPanel>
+            <TextBlock Text="Print a file" FontSize="24" FontWeight="SemiBold" />
+            <TextBlock Text="The staff print it and you get it at the counter. Ask them for the price first."
+                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,18" />
+
+            <StackPanel x:Name="FormPanel">
+                <Button x:Name="ChooseButton" Content="Choose a file" Style="{StaticResource Primary}" Click="Choose_Click" />
+                <TextBlock x:Name="FileText" Text="PDF, Word, Excel, PowerPoint, picture or text, up to 50 MB"
+                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,10,0,0" />
+
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="100" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Copies" Style="{StaticResource Label}" />
+                        <TextBox x:Name="CopiesBox" Style="{StaticResource Input}" MaxLength="2" Text="1" />
+                    </StackPanel>
+                    <CheckBox x:Name="ColorBox" Grid.Column="1" Content="Print in color" Foreground="{DynamicResource TextPrimary}"
+                              FontSize="16" VerticalAlignment="Bottom" VerticalContentAlignment="Center" Margin="20,0,0,11" />
+                </Grid>
+                <TextBlock Text="Note for the staff (optional)" Style="{StaticResource Label}" />
+                <TextBox x:Name="NoteBox" Style="{StaticResource Input}" MaxLength="200" />
+            </StackPanel>
+
+            <TextBlock x:Name="ResultText" TextWrapping="Wrap" Margin="0,14,0,0" Visibility="Collapsed" />
+            <Button x:Name="SendButton" Content="Send to the staff" Style="{StaticResource Primary}" IsEnabled="False" Margin="0,18,0,0" Click="Send_Click" />
+            <TextBlock x:Name="EmailText" Foreground="{DynamicResource TextSecondary}" TextAlignment="Center" TextWrapping="Wrap"
+                       Margin="0,16,0,0" Visibility="Collapsed" />
+            <Button x:Name="ClosePrintButton" Content="Close" Style="{StaticResource Link}" Margin="0,14,0,0" IsCancel="True" Click="Close_Click" />
+        </StackPanel>
+    </Border>
+</Window>

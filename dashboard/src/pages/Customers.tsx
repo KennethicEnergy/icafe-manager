@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, quote, type Customer, type CustomerDetail, type Settings, type Staff } from '../api';
 import { Badge, Button, Card, ErrorText, Field, Modal } from '../components/ui';
-import { dateTime, duration, END_REASONS, minutesLabel, pesos } from '../format';
+import { birthday, dateTime, duration, END_REASONS, minutesLabel, pesos } from '../format';
 
 export function CustomersPage({ settings, me }: { settings: Settings; me: Staff }) {
   const [q, setQ] = useState('');
@@ -21,7 +21,7 @@ export function CustomersPage({ settings, me }: { settings: Settings; me: Staff 
   return (
     <>
       <div className="mb-3 flex gap-2">
-        <input className="min-w-0 flex-1" placeholder="Search username" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="min-w-0 flex-1" placeholder="Search username or name" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button variant="primary" onClick={() => setCreating(true)}>
           New
         </Button>
@@ -31,7 +31,10 @@ export function CustomersPage({ settings, me }: { settings: Settings; me: Staff 
         {list.map((c) => (
           <button key={c.id} onClick={() => setOpenId(c.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left ct-hover">
             <div className="min-w-0">
-              <p className="truncate font-medium">{c.username}</p>
+              <p className="truncate font-medium">
+                {c.username}
+                {c.fullName && <span className="font-normal text-zinc-600"> · {c.fullName}</span>}
+              </p>
               <p className="text-xs text-zinc-600">{c.lastSeenAt ? `Last seen ${dateTime(c.lastSeenAt)}` : `Registered ${dateTime(c.createdAt)}`}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -61,6 +64,8 @@ export function CustomersPage({ settings, me }: { settings: Settings; me: Staff 
 function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreated: (c: Customer) => void }) {
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [birthDate, setBirthDate] = useState('');
   const [error, setError] = useState('');
 
   const submit = async (e: FormEvent) => {
@@ -68,7 +73,7 @@ function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreat
     if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) return setError('Username: 3 to 20 letters, numbers or _');
     if (!/^\d{4,6}$/.test(pin)) return setError('PIN: 4 to 6 digits');
     try {
-      onCreated(await api<Customer>('/api/customers', { method: 'POST', body: { username, pin } }));
+      onCreated(await api<Customer>('/api/customers', { method: 'POST', body: { username, pin, fullName, birthDate } }));
     } catch (err) {
       setError((err as Error).message);
     }
@@ -80,6 +85,7 @@ function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreat
         <Field label="Username">
           <input className="w-full" value={username} onChange={(e) => (setUsername(e.target.value), setError(''))} />
         </Field>
+        <DetailFields fullName={fullName} birthDate={birthDate} onName={(v) => (setFullName(v), setError(''))} onDate={(v) => (setBirthDate(v), setError(''))} />
         <Field label="PIN (4–6 digits, the customer types it on the PC)">
           <input className="w-full" inputMode="numeric" value={pin} onChange={(e) => (setPin(e.target.value.replace(/\D/g, '')), setError(''))} />
         </Field>
@@ -89,6 +95,56 @@ function NewCustomerModal({ onClose, onCreated }: { onClose: () => void; onCreat
         </Button>
       </form>
     </Modal>
+  );
+}
+
+function DetailFields({ fullName, birthDate, onName, onDate }: { fullName: string; birthDate: string; onName: (v: string) => void; onDate: (v: string) => void }) {
+  return (
+    <>
+      <Field label="Full name">
+        <input className="w-full" value={fullName} maxLength={60} autoComplete="off" onChange={(e) => onName(e.target.value)} />
+      </Field>
+      <Field label="Birth date">
+        <input className="w-full" type="date" value={birthDate} onChange={(e) => onDate(e.target.value)} />
+      </Field>
+    </>
+  );
+}
+
+/** Name and birth date, used to check who is asking when a PIN is forgotten. */
+function Details({ c, onSave }: { c: CustomerDetail; onSave: (d: { fullName: string; birthDate: string }) => Promise<boolean> }) {
+  const [editing, setEditing] = useState(false);
+  const [fullName, setFullName] = useState(c.fullName ?? '');
+  const [birthDate, setBirthDate] = useState(c.birthDate ?? '');
+  if (editing) {
+    return (
+      <form
+        className="space-y-3 rounded-xl ct-inset p-3"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await onSave({ fullName, birthDate })) setEditing(false);
+        }}
+      >
+        <DetailFields fullName={fullName} birthDate={birthDate} onName={setFullName} onDate={setBirthDate} />
+        <div className="flex gap-2">
+          <Button variant="primary">Save details</Button>
+          <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="flex items-start justify-between gap-3 text-sm">
+      <div className="min-w-0">
+        <p className="font-medium">{c.fullName ?? 'No name yet'}</p>
+        <p className="text-zinc-600">{c.birthDate ? `Born ${birthday(c.birthDate)} (${c.age} years old)` : 'Add a name and birth date so they can ask for a new PIN.'}</p>
+      </div>
+      <Button type="button" onClick={() => (setFullName(c.fullName ?? ''), setBirthDate(c.birthDate ?? ''), setEditing(true))}>
+        {c.fullName ? 'Edit' : 'Add'}
+      </Button>
+    </div>
   );
 }
 
@@ -129,8 +185,10 @@ function CustomerModal({ id, settings, me, onClose, onChanged }: { id: number; s
       setDone(message);
       await load();
       onChanged();
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     }
   };
 
@@ -168,6 +226,8 @@ function CustomerModal({ id, settings, me, onClose, onChanged }: { id: number; s
             {c.playing && <Badge tone="blue">Playing now</Badge>}
           </div>
         </div>
+
+        <Details key={c.id} c={c} onSave={(body) => act(() => api(`/api/customers/${id}/details`, { method: 'POST', body }), 'Details saved')} />
 
         <form onSubmit={topup} className="space-y-3 rounded-xl ct-inset p-3">
           <div className="flex gap-1 rounded-lg bg-zinc-200 p-1 text-sm">
