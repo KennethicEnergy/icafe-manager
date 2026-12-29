@@ -19,10 +19,13 @@ public partial class NotchWindow : Window
     private bool _logoutArmed;
     private bool _allowClose;
     private bool _printing;
+    private bool _store;
+    private string _storeName = "Merienda";
 
     public event Action? LogoutRequested;
     public event Action? CallStaffRequested;
     public event Action? PrintRequested;
+    public event Action? OrderRequested;
 
     public NotchWindow()
     {
@@ -72,6 +75,8 @@ public partial class NotchWindow : Window
         LogoutButton.Visibility = Visibility.Visible;
         CallStaffButton.Visibility = Visibility.Visible;
         PrintButton.Visibility = _printing ? Visibility.Visible : Visibility.Collapsed;
+        OrderButton.Visibility = _store ? Visibility.Visible : Visibility.Collapsed;
+        OrderButton.Content = _storeName;
         DisarmLogout();
         NoticeText.Visibility = Visibility.Collapsed;
         SetShell(null);
@@ -89,6 +94,7 @@ public partial class NotchWindow : Window
         LogoutButton.Visibility = Visibility.Collapsed;
         CallStaffButton.Visibility = Visibility.Collapsed;
         PrintButton.Visibility = Visibility.Collapsed;
+        OrderButton.Visibility = Visibility.Collapsed;
         SetShell(WarnBrush);
         SetViewing(false);
         Collapse();
@@ -173,6 +179,24 @@ public partial class NotchWindow : Window
     {
         Collapse();
         PrintRequested?.Invoke();
+    }
+
+    /// <summary>Shows or hides the merienda button, with its name from the dashboard.</summary>
+    public void SetStore(bool on, string name)
+    {
+        _store = on;
+        _storeName = string.IsNullOrWhiteSpace(name) ? "Merienda" : name;
+        if (LogoutButton.Visibility == Visibility.Visible)
+        {
+            OrderButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            OrderButton.Content = _storeName;
+        }
+    }
+
+    private void Order_Click(object sender, RoutedEventArgs e)
+    {
+        Collapse();
+        OrderRequested?.Invoke();
     }
 
     private void CallStaff_Click(object sender, RoutedEventArgs e)

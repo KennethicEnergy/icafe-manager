@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Interruption, Pc } from './api';
 
-export type AlertKind = 'callStaff' | 'restartFailed' | 'pinRequest' | 'print';
+export type AlertKind = 'callStaff' | 'restartFailed' | 'pinRequest' | 'print' | 'order';
 
 export interface StaffAlert {
   id: string;

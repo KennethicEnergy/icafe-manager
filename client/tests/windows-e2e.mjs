@@ -123,6 +123,31 @@ try {
   await until('print window closed', () => ui('exists', 'ChooseButton') === 'no');
   console.log('ok print a file from the notch');
 
+  // Merienda: staff add stock, the customer orders from the notch.
+  await call('/api/settings', 'PUT', { store: true, storeName: 'Merienda' });
+  const coke = await call('/api/store/items', 'POST', { name: 'Coke mismo', price: 25 });
+  await call('/api/store/items', 'POST', { name: 'Piattos', price: 18 });
+  ui('clicktop');
+  await until('order button', () => ui('exists', 'OrderButton').startsWith('yes'));
+  ui('invoke', 'OrderButton');
+  await until('order window', () => ui('exists', 'TotalText').startsWith('yes'));
+  await until('menu loaded', () => Number(ui('count', '+')) >= 2);
+  ui('clickplus', 'Coke mismo'); // +1
+  ui('clickplus', 'Coke mismo'); // +1 => 2
+  await wait(300);
+  assert.match(ui('exists', 'TotalText'), /50/);
+  ui('set', 'NoteBox', 'Yelo please ñ');
+  shot('order');
+  ui('invoke', 'SendButton');
+  const placed = await until('order arrives', async () => (await call('/api/requests')).body.orders[0]);
+  assert.deepEqual([placed.total, placed.note, placed.lines[0].name, placed.lines[0].qty], [50, 'Yelo please ñ', 'Coke mismo', 2]);
+  await until('customer sees it was sent', () => ui('exists', 'ResultText').includes('Order sent'));
+  await call(`/api/orders/${placed.id}`, 'POST', { status: 'delivered' });
+  await until('customer told it is coming', () => ui('exists', 'StaffMessageText').includes('on the way'));
+  ui('invoke', 'MessageOkButton');
+  assert.ok(coke.body.id);
+  console.log('ok order merienda from the notch');
+
   children.push(spawn('cmd', ['/c', 'start', 'msedge', '--no-first-run', '--start-maximized', `--user-data-dir=${path.join(os.tmpdir(), 'edge-ct')}`, 'https://example.com/some/page?private=1'], { stdio: 'ignore' }));
   await until('website seen', async () => (await pc()).session.site === 'example.com', 60);
   const sites = await call('/api/pcs/PC01/sites');

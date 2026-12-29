@@ -57,8 +57,14 @@ export interface Settings {
   liveView: boolean;
   /** Free minutes each admin may give per day. The super admin has no limit. */
   freeMinutesPerDay: number;
+  /** Customers can ask for a new PIN on the lock screen. */
+  forgotPin: boolean;
   /** Customers can send files to print from the notch. */
   printing: boolean;
+  /** Customers can order snacks from the notch. */
+  store: boolean;
+  /** What the order button and page are called, e.g. "Merienda". */
+  storeName: string;
   /** Shown to customers as the other way to send a file, or empty. */
   printEmail: string;
 }
@@ -77,8 +83,11 @@ export const DEFAULT_SETTINGS: Settings = {
   webActivity: false,
   liveView: false,
   freeMinutesPerDay: 30,
+  forgotPin: true,
   printing: true,
   printEmail: '',
+  store: false,
+  storeName: 'Merienda',
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -194,6 +203,32 @@ CREATE TABLE IF NOT EXISTS print_jobs (
   handled_at INTEGER,
   handled_by TEXT,
   file_gone INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS store_items (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  price REAL NOT NULL,
+  in_stock INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER NOT NULL REFERENCES customers(id),
+  username TEXT NOT NULL,
+  pc_name TEXT NOT NULL,
+  total REAL NOT NULL,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'delivered', 'cancelled')),
+  created_at INTEGER NOT NULL,
+  handled_at INTEGER,
+  handled_by TEXT
+);
+CREATE TABLE IF NOT EXISTS order_lines (
+  id INTEGER PRIMARY KEY,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  price REAL NOT NULL,
+  qty INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,

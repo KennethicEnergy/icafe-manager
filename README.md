@@ -16,6 +16,7 @@ Full setup and how-to guide (network, diskless, daily use, troubleshooting): [Ca
 - Lock screen with log in and "Create an account" (full name and birth date); no phone or Wi-Fi needed
 - "Forgot your PIN?": checked against that name and birth date, then approved by staff
 - "Print a file" on the notch: goes to the staff with copies, color and a note
+- "Order merienda" on the notch: customers order snacks from a stock list you keep; you get an alert and the total
 - Notch with the time left, Log out (keeps unused time) and Call staff; warnings at 5 minutes and 1 minute
 - Locks when time runs out or the server is unreachable for 60 seconds, and can restart to wipe the session. If Windows does not restart, it goes back to the log-in screen and tells the staff
 - Three themes with your own shop color
@@ -23,7 +24,8 @@ Full setup and how-to guide (network, diskless, daily use, troubleshooting): [Ca
 **Dashboard** (computer or phone)
 - Live PCs: end a session, send a message, restart, shut down, maintenance unlock, call-staff alerts
 - Customers: load time by pesos or minutes, name and age, reset PIN, ban, history
-- Requests: files to print and new PINs, with an alert; printed files are deleted after an hour
+- Requests: files to print, merienda orders and new PINs, with an alert; printed files are deleted after an hour
+- Per-feature switches: turn account sign-up, forgot-PIN, printing and merienda on or off
 - Sales: today, the last 30 days, and who loaded each top-up
 - Optional, and always shown to the customer: the website open on each PC, and a live view of one screen
 - Cash count at closing, with any shortage

@@ -44,6 +44,7 @@ function Find([string] $id) {
 }
 switch ($Action) {
     'set' { (Find $A).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($B) }
+    'count' { @(([Windows.Automation.AutomationElement]::RootElement.FindAll('Children', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty, (Get-Process CafeTimeClient).Id)))) | ForEach-Object { $_.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, $A))) }).Count }
     'value' { (Find $A).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }
     'invoke' { (Find $A).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
     'exists' { $e = Find $A; if ($e -and -not $e.Current.IsOffscreen) { "yes $($e.Current.Name)" } else { 'no' } }
@@ -56,6 +57,19 @@ switch ($Action) {
             Start-Sleep -Milliseconds 500
         }
         throw "No file name box in the picker. Windows in it: $result"
+    }
+    # The "+" button in the row whose text contains $A, in the order window.
+    'clickplus' {
+        $client = (Get-Process CafeTimeClient).Id
+        $byPid = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty, $client)
+        foreach ($window in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $byPid)) {
+            $label = $window.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, $A)))
+            if (-not $label) { continue }
+            $row = [Windows.Automation.TreeWalker]::ControlViewWalker.GetParent([Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($label))
+            $plus = $row.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, '+')))
+            $plus.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); return
+        }
+        throw "No + for $A"
     }
     'shot' {
         $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds

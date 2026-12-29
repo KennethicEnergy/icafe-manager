@@ -394,7 +394,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (printEmail !== '' && (printEmail.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(printEmail))) {
       return reply.code(400).send({ error: 'Check the email address for printing.' });
     }
-    const flag = (key: 'printing' | 'rebootOnEnd' | 'allowRegistration' | 'webActivity' | 'liveView') =>
+    const storeName = String(body.storeName ?? current.storeName).trim().slice(0, 30) || 'Merienda';
+    const flag = (key: 'store' | 'forgotPin' | 'printing' | 'rebootOnEnd' | 'allowRegistration' | 'webActivity' | 'liveView') =>
       body[key] === undefined ? current[key] : Boolean(body[key]);
     const settings: Settings = {
       shopName,
@@ -409,6 +410,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       freeMinutesPerDay,
       printing: flag('printing'),
       printEmail,
+      forgotPin: flag('forgotPin'),
+      store: flag('store'),
+      storeName,
     };
     saveSettings(settings);
     const changes = (Object.keys(settings) as (keyof Settings)[])

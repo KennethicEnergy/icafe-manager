@@ -27,6 +27,7 @@ const ALERT_TEXT: Record<AlertKind, string> = {
   restartFailed: 'did not restart after a session. Restart it by hand when it is free',
   pinRequest: 'asks for a new PIN',
   print: 'sent a file to print',
+  order: 'ordered merienda',
 };
 
 function tabFromHash(): Tab {
@@ -131,7 +132,7 @@ export default function App() {
       <main className="px-4 pt-4">
         {tab === 'pcs' && <PcsPage pcs={live.pcs} me={me} live={live} settings={settings} />}
         {tab === 'customers' && settings && <CustomersPage settings={settings} me={me} />}
-        {tab === 'requests' && <RequestsPage waiting={live.requests} printEmail={settings?.printing ? settings.printEmail : ''} />}
+        {tab === 'requests' && <RequestsPage waiting={live.requests} printEmail={settings?.printing ? settings.printEmail : ''} store={settings?.store ?? false} storeName={settings?.storeName ?? 'Merienda'} />}
         {tab === 'sales' && <SalesPage />}
         {tab === 'activity' && me.role === 'owner' && <ActivityPage />}
         {tab === 'settings' && settings && <SettingsPage me={me} settings={settings} onSaved={setSettings} />}

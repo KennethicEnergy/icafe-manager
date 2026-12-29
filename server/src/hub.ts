@@ -8,6 +8,7 @@ import { db, getSettings, openSessions, transaction, type CustomerRow, type Open
 import { hashSecret, verifySecret, safeEqual, PC_NAME_RE, PIN_RE } from './security.js';
 import { checkDetails, detailsMatch, registerCustomer } from './customers.js';
 import { waitingPrints } from './prints.js';
+import { menuForClient, placeOrder, waitingOrders } from './store.js';
 import type { StaffUser } from './auth.js';
 import { logActivity } from './activity.js';
 
@@ -258,6 +259,9 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
       case 'callStaff':
         handleCallStaff(conn);
         break;
+      case 'order':
+        handleOrder(conn, msg);
+        break;
       case 'restartFailed': {
         const problem = String(msg.problem ?? '').slice(0, 100);
         logActivity(null, 'restart_failed', `${conn.name}: ${problem}`);
@@ -369,6 +373,17 @@ function handleLogin(conn: PcConn, username: string, pin: string): void {
   broadcastSnapshot();
 }
 
+function handleOrder(conn: PcConn, msg: Record<string, unknown>): void {
+  const session = active.get(conn.name);
+  if (!session) return send(conn.socket, { type: 'orderError', message: 'Log in first.' });
+  if (!getSettings().store) return send(conn.socket, { type: 'orderError', message: 'Snacks are not available right now.' });
+  const result = placeOrder(session.customerId, session.username, conn.name, msg.items, msg.note);
+  if (typeof result === 'string') return send(conn.socket, { type: 'orderError', message: result });
+  send(conn.socket, { type: 'orderOk', total: result.total });
+  alertStaff('order', conn.name, session.username);
+  broadcastSnapshot();
+}
+
 function handleCallStaff(conn: PcConn): void {
   const now = Date.now();
   if (now - conn.lastCallStaff < CALL_STAFF_COOLDOWN_MS) return;
@@ -452,7 +467,7 @@ export function snapshot(): PcSnapshot[] {
 function waitingRequests(): number {
   db.prepare(`DELETE FROM pin_requests WHERE created_at < ?`).run(Date.now() - PIN_REQUEST_KEEP_MS);
   const pins = db.prepare(`SELECT COUNT(*) AS n FROM pin_requests`).get() as { n: number };
-  return pins.n + waitingPrints();
+  return pins.n + waitingPrints() + waitingOrders();
 }
 
 export function broadcastAdmins(message: Record<string, unknown>): void {
@@ -595,7 +610,7 @@ export function onCustomerBanned(customerId: number): void {
 }
 
 /** A sound and a banner on every open dashboard. */
-export function alertStaff(kind: 'callStaff' | 'restartFailed' | 'pinRequest' | 'print', pcName: string, username: string | null): void {
+export function alertStaff(kind: 'callStaff' | 'restartFailed' | 'pinRequest' | 'print' | 'order', pcName: string, username: string | null): void {
   broadcastAdmins({ type: 'alert', kind, pcName, username, at: Date.now() });
 }
 
@@ -774,12 +789,18 @@ function clientSettings(s: Settings) {
     allowRegistration: s.allowRegistration,
     webActivity: s.webActivity,
     liveView: s.liveView,
+    forgotPin: s.forgotPin,
     printing: s.printing,
     printEmail: s.printEmail,
-    forgotPin: true,
+    store: s.store,
+    storeName: s.storeName,
+    menu: s.store ? menuForClient() : [],
   };
 }
 
+export function pushMenuChange(): void {
+  onSettingsChanged();
+}
 export function onSettingsChanged(): void {
   const settings = getSettings();
   if (!settings.liveView) endWatches(null, 'Live view was turned off.');
