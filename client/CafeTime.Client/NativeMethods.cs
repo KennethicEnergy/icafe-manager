@@ -26,6 +26,11 @@ internal static class NativeMethods
     public const int SW_HIDE = 0;
     public const int SW_SHOW = 5;
 
+    // Keep the PC awake while CafeTime runs, so it never drifts into standby between customers.
+    public const uint ES_CONTINUOUS = 0x80000000;
+    public const uint ES_SYSTEM_REQUIRED = 0x00000001;
+    public const uint ES_DISPLAY_REQUIRED = 0x00000002;
+
     [StructLayout(LayoutKind.Sequential)]
     public struct KBDLLHOOKSTRUCT
     {
@@ -50,6 +55,9 @@ internal static class NativeMethods
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint SetThreadExecutionState(uint esFlags);
 
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);

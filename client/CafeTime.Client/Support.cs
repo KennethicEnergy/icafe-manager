@@ -7,7 +7,7 @@ namespace CafeTime.Client;
 
 internal static class AppInfo
 {
-    public const string Version = "1.3.2";
+    public const string Version = "1.3.3";
 }
 
 /// <summary>Settings read from config.json next to CafeTimeClient.exe.</summary>
@@ -21,6 +21,8 @@ public sealed class ClientConfig
     public bool KillAppsOnLock { get; set; } = true;
     /// <summary>For trying the client on your own PC: no restarts, no closing apps, no hidden taskbar, Ctrl+Shift+F12 exits.</summary>
     public bool TestMode { get; set; }
+    /// <summary>If Windows has not restarted after this long, go back to the log-in screen and tell the staff.</summary>
+    public int RestartTimeoutSec { get; set; } = 90;
 
     public static ClientConfig Load()
     {
@@ -95,19 +97,44 @@ internal static class Taskbar
 
 internal static class Power
 {
-    public static void Restart(int delaySeconds) => Run($"/r /t {delaySeconds} /f");
+    private const int AlreadyScheduled = 1190;
 
-    public static void Shutdown(int delaySeconds) => Run($"/s /t {delaySeconds} /f");
+    /// <summary>What Windows said the last time it refused, for the staff.</summary>
+    public static volatile string LastProblem = "";
 
-    private static void Run(string arguments)
+    public static void Restart(int delaySeconds) => _ = Task.Run(() => TryHard($"/r /t {delaySeconds} /f"));
+
+    public static void Shutdown(int delaySeconds) => _ = Task.Run(() => TryHard($"/s /t {delaySeconds} /f"));
+
+    /// <summary>So a late restart cannot hit the next customer.</summary>
+    public static void Cancel() => _ = Task.Run(() => Run("/a"));
+
+    /// <summary>Windows can refuse for a moment, for example while it is still finishing something. Ask a few times.</summary>
+    private static void TryHard(string arguments)
+    {
+        LastProblem = "";
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            var code = Run(arguments);
+            if (code is 0 or AlreadyScheduled) return;
+            LastProblem = $"Windows refused (code {code})";
+            Thread.Sleep(3000);
+        }
+    }
+
+    private static int Run(string arguments)
     {
         try
         {
-            Process.Start(new ProcessStartInfo("shutdown.exe", arguments) { CreateNoWindow = true, UseShellExecute = false });
+            using var process = Process.Start(new ProcessStartInfo("shutdown.exe", arguments) { CreateNoWindow = true, UseShellExecute = false });
+            if (process is null || !process.WaitForExit(15_000)) return -1;
+            Log.Write($"shutdown {arguments}: code {process.ExitCode}");
+            return process.ExitCode;
         }
         catch (Exception ex)
         {
             Log.Write($"shutdown {arguments} failed: {ex.Message}");
+            return -1;
         }
     }
 }

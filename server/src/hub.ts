@@ -249,6 +249,12 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
       case 'callStaff':
         handleCallStaff(conn);
         break;
+      case 'restartFailed': {
+        const problem = String(msg.problem ?? '').slice(0, 100);
+        logActivity(null, 'restart_failed', `${conn.name}: ${problem}`);
+        broadcastAdmins({ type: 'alert', kind: 'restartFailed', pcName: conn.name, username: null, at: Date.now() });
+        break;
+      }
     }
   });
 

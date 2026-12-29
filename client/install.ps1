@@ -38,6 +38,13 @@ if ($ClientKey -like 'same value as*') { throw 'Put the real clientKey in config
 
 Write-Host "Installing to $InstallDir as $env:COMPUTERNAME"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+
+# A rental PC stays awake with the log-in screen showing, ready for the next customer.
+# (Set before Shadow Mode is turned on, so it persists; the client also re-asserts it at startup.)
+# Through cmd, because in PowerShell a PC that refuses one of these would stop the whole install.
+foreach ($option in '/change standby-timeout-ac 0', '/change monitor-timeout-ac 0', '/change hibernate-timeout-ac 0', '/hibernate off') {
+    cmd /c "powercfg $option >nul 2>&1"
+}
 # Stop the old copy and its watchdog first, or it could start again while the files are being replaced.
 Unregister-ScheduledTask -TaskName 'CafeTime Client' -Confirm:$false -ErrorAction SilentlyContinue
 # Windows or an antivirus can hold on to the old files for a few seconds after the app closes, so keep trying.

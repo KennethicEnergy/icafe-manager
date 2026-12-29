@@ -49,7 +49,7 @@ try {
   await until('server up', () => fetch(`${base}/api/health`).then(() => true, () => false));
   await call('/api/auth/login', 'POST', { username: 'owner', password: 'ci-password' });
 
-  fs.writeFileSync(path.join(publish, 'config.json'), JSON.stringify({ serverUrl: 'ws://127.0.0.1:4000/ws/client', clientKey: 'ci-client-key', pcName: 'PC01', testMode: true }));
+  fs.writeFileSync(path.join(publish, 'config.json'), JSON.stringify({ serverUrl: 'ws://127.0.0.1:4000/ws/client', clientKey: 'ci-client-key', pcName: 'PC01', testMode: true, restartTimeoutSec: 6 }));
   const startedAt = Date.now();
   children.push(spawn(path.join(publish, 'CafeTimeClient.exe'), { stdio: 'ignore' }));
   const pc = async () => (await call('/api/pcs')).find((p) => p.name === 'PC01');
@@ -124,6 +124,13 @@ try {
   await until('locked again', () => ui('exists', 'UsernameBox').startsWith('yes'));
   assert.equal((await pc()).session, null);
   console.log('ok locks when the session ends');
+  // Test mode never restarts, which is exactly a PC that Windows refused to restart.
+  assert.match(ui('exists', 'StatusText'), /^yes .*restart/);
+  await until('back to the log-in screen when the PC does not restart', () => ui('exists', 'StatusText') === 'no', 20);
+  assert.match(ui('exists', 'MessageText'), /did not restart/);
+  shot('restart-failed');
+  assert.ok((await call('/api/activity')).events.some((e) => e.action === 'restart_failed' && e.detail.startsWith('PC01')));
+  console.log('ok a PC that does not restart goes back to the log-in screen and is reported');
   admin.close();
 
   await wait(1000);

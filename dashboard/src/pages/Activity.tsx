@@ -14,6 +14,7 @@ const LABELS: Record<string, string> = {
   end_all: 'Ended all sessions',
   end_session: 'Ended a session',
   restart: 'Restarted a PC',
+  restart_failed: 'A PC did not restart',
   shutdown: 'Shut down a PC',
   view_screen: 'Viewed a screen',
   free_minutes: 'Gave free minutes',
@@ -33,7 +34,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** The ones worth a second look. */
-const WATCH = new Set(['interruption', 'unlock', 'free_minutes', 'free_minutes_refused', 'reset_pin', 'login_failed', 'remove_account']);
+const WATCH = new Set(['interruption', 'restart_failed', 'unlock', 'free_minutes', 'free_minutes_refused', 'reset_pin', 'login_failed', 'remove_account']);
 
 export function ActivityPage() {
   const [events, setEvents] = useState<ActivityEvent[]>([]);
