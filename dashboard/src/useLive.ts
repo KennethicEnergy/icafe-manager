@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Interruption, Pc } from './api';
 
+export type AlertKind = 'callStaff' | 'restartFailed';
+
 export interface StaffAlert {
   id: string;
+  kind: AlertKind;
   pcName: string;
   username: string | null;
   at: number;
@@ -78,9 +81,9 @@ export function useLive(enabled: boolean) {
           setPcs(msg.pcs);
           setInterruption(msg.interruption ?? null);
         }
-        if (msg.type === 'alert' && msg.kind === 'callStaff') {
+        if (msg.type === 'alert') {
           beep();
-          setAlerts((list) => [{ id: `${msg.pcName}-${msg.at}`, pcName: msg.pcName, username: msg.username, at: msg.at }, ...list].slice(0, 10));
+          setAlerts((list) => [{ id: `${msg.kind}-${msg.pcName}-${msg.at}`, kind: msg.kind, pcName: msg.pcName, username: msg.username, at: msg.at }, ...list].slice(0, 10));
         }
       };
       socket.onclose = (event) => {

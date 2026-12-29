@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type PublicShop, type Settings, type Staff } from './api';
-import { useLive } from './useLive';
+import { useLive, type AlertKind } from './useLive';
 import { applyTheme } from './theme';
 import { Login } from './pages/Login';
 import { PcsPage } from './pages/Pcs';
@@ -19,6 +19,11 @@ const TABS: { id: Tab; label: string; superOnly?: boolean }[] = [
   { id: 'activity', label: 'Activity', superOnly: true },
   { id: 'settings', label: 'Settings' },
 ];
+
+const ALERT_TEXT: Record<AlertKind, string> = {
+  callStaff: 'is calling staff',
+  restartFailed: 'did not restart after a session. Restart it by hand when it is free',
+};
 
 function tabFromHash(): Tab {
   const id = location.hash.replace('#', '') as Tab;
@@ -97,7 +102,7 @@ export default function App() {
           {live.alerts.map((a) => (
             <div key={a.id} className="flex items-center justify-between rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900">
               <span>
-                <strong>{a.pcName}</strong> is calling staff{a.username ? ` (${a.username})` : ''} ·{' '}
+                <strong>{a.pcName}</strong> {ALERT_TEXT[a.kind]}{a.username ? ` (${a.username})` : ''} ·{' '}
                 {new Date(a.at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}
               </span>
               <button onClick={() => live.dismiss(a.id)} className="font-medium underline">

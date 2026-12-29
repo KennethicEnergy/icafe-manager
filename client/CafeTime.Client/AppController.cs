@@ -40,6 +40,7 @@ internal sealed class AppController : IDisposable
     private bool _warned5;
     private bool _warned1;
     private bool _restarting;
+    private DateTime _restartDeadlineUtc;
     private string _pcName;
     private int _tick;
 
@@ -67,7 +68,7 @@ internal sealed class AppController : IDisposable
     {
         _lock.SetShopInfo("CafeTime", _pcName, 0);
         if (!_config.TestMode)
-            NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS | NativeMethods.ES_SYSTEM_REQUIRED);
+            NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS | NativeMethods.ES_SYSTEM_REQUIRED | NativeMethods.ES_DISPLAY_REQUIRED);
         EnterLocked(message: null, reboot: false, closeApps: false);
         if (string.IsNullOrWhiteSpace(_config.ClientKey)) _lock.ShowError("Setup needed: clientKey is missing in config.json.");
         _connection.Start();
@@ -94,7 +95,7 @@ internal sealed class AppController : IDisposable
 
         if (reboot)
         {
-            _restarting = true;
+            BeginRestart();
             _lock.ShowStatus("Restarting to clean up this PC…");
             if (_config.TestMode) _lock.ShowStatus("Test mode: the PC would restart now.");
             else Power.Restart(5);
@@ -105,8 +106,31 @@ internal sealed class AppController : IDisposable
         }
     }
 
+    private void BeginRestart()
+    {
+        _restarting = true;
+        _restartDeadlineUtc = DateTime.UtcNow.AddSeconds(_config.RestartTimeoutSec);
+    }
+
+    /// <summary>Windows did not restart. Do not leave the PC stuck: clean up as well as we can and let people log in.</summary>
+    private void GiveUpRestart()
+    {
+        _restarting = false;
+        var problem = Power.LastProblem.Length > 0 ? Power.LastProblem : "Windows did not restart in time";
+        Log.Write($"Restart failed: {problem}. Back to the log-in screen.");
+        if (!_config.TestMode)
+        {
+            Power.Cancel();
+            AppCloser.CloseUserApps();
+        }
+        _lock.ShowStatus(null);
+        _lock.ShowInfo("This PC did not restart, but you can use it.");
+        _connection.Send(new { type = "restartFailed", problem });
+    }
+
     private void EnterSession(string username, int remainingSec)
     {
+        _restarting = false;
         _state = ClientState.Session;
         _connection.CurrentUser = username;
         SetRemaining(remainingSec);
@@ -243,7 +267,7 @@ internal sealed class AppController : IDisposable
                 if (action is "restart" or "shutdown")
                 {
                     EnterLocked(message: null, reboot: false, closeApps: false);
-                    _restarting = true;
+                    BeginRestart();
                     _lock.ShowStatus(action == "restart" ? "Restarting…" : "Shutting down…");
                     if (_config.TestMode) _lock.ShowStatus($"Test mode: the PC would {action} now.");
                     else if (action == "restart") Power.Restart(3);
@@ -309,6 +333,7 @@ internal sealed class AppController : IDisposable
                 break;
 
             case ClientState.Locked:
+                if (_restarting && DateTime.UtcNow > _restartDeadlineUtc) GiveUpRestart();
                 // Keep the lock in front, unless one of our own windows (a staff message) has focus.
                 var ownWindowActive = Application.Current.Windows.OfType<Window>().Any(w => w.IsActive);
                 if (!_restarting && !ownWindowActive) _lock.BringToFront();
