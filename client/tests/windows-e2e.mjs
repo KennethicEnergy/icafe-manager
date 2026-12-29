@@ -159,7 +159,7 @@ try {
   console.log('ok session carries on after a server restart');
 
   // Leave the file picker open while the session ends: it must not stay on the locked PC.
-  ui('clicktop');
+  if (!ui('exists', 'PrintButton').startsWith('yes')) ui('clicktop');
   await until('print button again', () => ui('exists', 'PrintButton').startsWith('yes'));
   ui('invoke', 'PrintButton');
   await until('print window again', () => ui('exists', 'ChooseButton').startsWith('yes'));

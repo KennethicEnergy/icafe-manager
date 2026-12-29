@@ -13,7 +13,7 @@
         Foreground="{DynamicResource TextPrimary}"
         FontFamily="Segoe UI"
         FontSize="16">
-    <Border Background="{DynamicResource CardBg}" Padding="28,24">
+    <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource TextSecondary}" BorderThickness="1" Padding="28,24">
         <StackPanel>
             <TextBlock x:Name="ShopText" Foreground="{DynamicResource TextSecondary}" FontSize="14" />
             <TextBlock x:Name="StaffMessageText" FontSize="19" TextWrapping="Wrap" Margin="0,8,0,22" />
