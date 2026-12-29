@@ -134,7 +134,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
         <fieldset className="space-y-3">
           <legend className="mb-2 text-xs font-medium text-zinc-600">What customers can do on the rental PCs</legend>
           <Toggle label="Create an account" hint="On the lock screen. Asks for a full name and birth date. Off: only staff make accounts." checked={allowRegistration} onChange={setAllowRegistration} />
-          <Toggle label="Ask for a new PIN" hint="&quot;Forgot your PIN?&quot; on the lock screen. Name and birth date must match, then you approve it." checked={forgotPin} onChange={setForgotPin} />
+          <Toggle label="Ask for a new PIN" hint="&quot;Forgot your PIN?&quot; on the lock screen. You check their name and birth date in person, then approve." checked={forgotPin} onChange={setForgotPin} />
           <Toggle label="Print a file" hint="&quot;Print a file&quot; on the notch. Files land in Requests." checked={printing} onChange={setPrinting} />
           {printing && (
             <Field label="Email customers can send files to instead (empty = none)">
