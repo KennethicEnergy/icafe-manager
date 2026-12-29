@@ -35,6 +35,9 @@ internal sealed class AppController : IDisposable
     private ClientState _state = ClientState.Locked;
     private readonly PrintSender _printSender;
     private PrintWindow? _print;
+    private OrderWindow? _order;
+    private string _storeName = "Merienda";
+    private IReadOnlyList<OrderWindow.Item> _menu = Array.Empty<OrderWindow.Item>();
     private string _shopName = "CafeTime";
     private string _printEmail = "";
     private bool _webActivityOn;
@@ -67,6 +70,7 @@ internal sealed class AppController : IDisposable
         _lock.ExitRequested += ExitForTesting;
         _notch.LogoutRequested += OnLogoutRequested;
         _notch.PrintRequested += OpenPrint;
+        _notch.OrderRequested += OpenOrder;
         _notch.CallStaffRequested += () => _connection.Send(new { type = "callStaff" });
         _ticker.Tick += (_, _) => OnTick();
     }
@@ -93,6 +97,7 @@ internal sealed class AppController : IDisposable
         _connection.CurrentUser = null;
         StopMonitoring();
         ClosePrint();
+        CloseOrder();
         _notch.Hide();
         _keyboard.Enabled = !_config.TestMode;
         if (!_config.TestMode) Taskbar.SetVisible(false);
@@ -170,9 +175,29 @@ internal sealed class AppController : IDisposable
         _print = null;
     }
 
+    private void OpenOrder()
+    {
+        if (_state != ClientState.Session) return;
+        if (_order is null)
+        {
+            _order = new OrderWindow(_storeName, _menu);
+            _order.Submitted += (lines, note) => _connection.Send(new { type = "order", items = lines.Select(l => new { id = l.Id, qty = l.Qty }), note });
+            _order.Closed += (_, _) => _order = null;
+            _order.Show();
+        }
+        _order.Activate();
+    }
+
+    private void CloseOrder()
+    {
+        _order?.Close();
+        _order = null;
+    }
+
     private void EnterMaintenance()
     {
         ClosePrint();
+        CloseOrder();
         _state = ClientState.Maintenance;
         StopMonitoring();
         _keyboard.Enabled = false;
@@ -189,6 +214,9 @@ internal sealed class AppController : IDisposable
         _lock.SetForgotPin(Bool(msg, "forgotPin"));
         _notch.SetPrinting(Bool(msg, "printing"));
         _printEmail = Str(msg, "printEmail") ?? "";
+        _storeName = Str(msg, "storeName") ?? "Merienda";
+        _notch.SetStore(Bool(msg, "store"), _storeName);
+        _menu = ReadMenu(msg);
         // A v1.0 server does not send this; sign-up was always on there.
         _lock.SetRegistration(!msg.TryGetProperty("allowRegistration", out _) || Bool(msg, "allowRegistration"));
         _webActivityOn = Bool(msg, "webActivity");
@@ -269,6 +297,14 @@ internal sealed class AppController : IDisposable
 
             case "forgotPinOk":
                 _lock.OnNewPinRequested();
+                break;
+
+            case "orderOk":
+                _order?.ShowResult(null);
+                break;
+
+            case "orderError":
+                _order?.ShowResult(Str(msg, "message") ?? "Could not send the order.");
                 break;
 
             case "registerOk":
@@ -406,6 +442,19 @@ internal sealed class AppController : IDisposable
 
     private static bool Bool(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    private static IReadOnlyList<OrderWindow.Item> ReadMenu(JsonElement msg)
+    {
+        if (!msg.TryGetProperty("menu", out var items) || items.ValueKind != JsonValueKind.Array) return Array.Empty<OrderWindow.Item>();
+        var list = new List<OrderWindow.Item>();
+        foreach (var item in items.EnumerateArray())
+        {
+            var id = Int(item, "id");
+            var name = Str(item, "name");
+            if (id > 0 && !string.IsNullOrEmpty(name)) list.Add(new OrderWindow.Item(id, name, Num(item, "price")));
+        }
+        return list;
+    }
 
     public void Dispose()
     {

@@ -36,8 +36,11 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
   const [allowRegistration, setAllowRegistration] = useState(settings.allowRegistration);
   const [webActivity, setWebActivity] = useState(settings.webActivity);
   const [liveView, setLiveView] = useState(settings.liveView);
+  const [forgotPin, setForgotPin] = useState(settings.forgotPin);
   const [printing, setPrinting] = useState(settings.printing);
   const [printEmail, setPrintEmail] = useState(settings.printEmail);
+  const [store, setStore] = useState(settings.store);
+  const [storeName, setStoreName] = useState(settings.storeName);
 
   // Preview the look right away; leaving without saving puts the saved one back.
   useEffect(() => {
@@ -60,7 +63,7 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
     const freeMinutesPerDay = Number(freeMinutes);
     if (freeMinutes === '' || !Number.isInteger(freeMinutesPerDay) || freeMinutesPerDay < 0) return setError('Free minutes per day must be a whole number, or 0.');
     try {
-      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd, theme, accent, allowRegistration, webActivity, liveView, freeMinutesPerDay, printing, printEmail } }));
+      onSaved(await api<Settings>('/api/settings', { method: 'PUT', body: { shopName, ratePerHour, promos: parsed, rebootOnEnd, theme, accent, allowRegistration, webActivity, liveView, freeMinutesPerDay, forgotPin, printing, printEmail, store, storeName } }));
       setError('');
       setSaved(true);
     } catch (err) {
@@ -127,7 +130,23 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
           <input className="w-24" inputMode="numeric" value={freeMinutes} onChange={(e) => setFreeMinutes(e.target.value.replace(/\D/g, ''))} />
         </Field>
 
-        <Toggle label="Customers can register on the rental PCs" hint="Adds &quot;Create an account&quot; to the lock screen. Asks for a full name and birth date. Off: only staff make accounts." checked={allowRegistration} onChange={setAllowRegistration} />
+        <fieldset className="space-y-3">
+          <legend className="mb-2 text-xs font-medium text-zinc-600">What customers can do on the rental PCs</legend>
+          <Toggle label="Create an account" hint="On the lock screen. Asks for a full name and birth date. Off: only staff make accounts." checked={allowRegistration} onChange={setAllowRegistration} />
+          <Toggle label="Ask for a new PIN" hint="&quot;Forgot your PIN?&quot; on the lock screen. Name and birth date must match, then you approve it." checked={forgotPin} onChange={setForgotPin} />
+          <Toggle label="Print a file" hint="&quot;Print a file&quot; on the notch. Files land in Requests." checked={printing} onChange={setPrinting} />
+          {printing && (
+            <Field label="Email customers can send files to instead (empty = none)">
+              <input className="w-full" type="email" value={printEmail} maxLength={100} placeholder="prints@example.com" onChange={(e) => setPrintEmail(e.target.value)} />
+            </Field>
+          )}
+          <Toggle label="Order merienda" hint="Lets customers order snacks from the notch. Keep the stock list under Requests." checked={store} onChange={setStore} />
+          {store && (
+            <Field label="Name for it on the PCs">
+              <input className="w-40" value={storeName} maxLength={30} placeholder="Merienda" onChange={(e) => setStoreName(e.target.value)} />
+            </Field>
+          )}
+        </fieldset>
 
         <fieldset className="space-y-3">
           <legend className="mb-2 text-xs font-medium text-zinc-600">Theme (lock screen, notch and this dashboard)</legend>
@@ -169,16 +188,6 @@ function ShopSettings({ settings, onSaved }: { settings: Settings; onSaved: (s: 
           <Toggle label="Show which website is open" hint="The site name only, such as youtube.com. Cleared when the session ends." checked={webActivity} onChange={setWebActivity} />
           <Toggle label="Let staff view a PC's screen" hint="Only during a session. The customer sees a notice, nothing is recorded, and each view is logged here." checked={liveView} onChange={setLiveView} />
           {(webActivity || liveView) && <p className="text-xs text-zinc-600">Customers will read: "{monitoringNotice({ webActivity, liveView })}"</p>}
-        </fieldset>
-
-        <fieldset className="space-y-3">
-          <legend className="mb-2 text-xs font-medium text-zinc-600">Printing</legend>
-          <Toggle label="Customers can send files to print" hint="Adds &quot;Print a file&quot; to the notch. You get an alert, and the file is in Requests." checked={printing} onChange={setPrinting} />
-          {printing && (
-            <Field label="Email address customers can send files to instead (empty = none)">
-              <input className="w-full" type="email" value={printEmail} maxLength={100} placeholder="prints@example.com" onChange={(e) => setPrintEmail(e.target.value)} />
-            </Field>
-          )}
         </fieldset>
 
         <ErrorText>{error}</ErrorText>

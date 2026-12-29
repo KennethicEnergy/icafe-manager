@@ -8,6 +8,8 @@ import { safeEqual } from '../security.js';
 import { logActivity } from '../activity.js';
 import * as hub from '../hub.js';
 import { getPrint, handlePrint, listPrints, MAX_FILE_BYTES, openPrint, publicPrint, savePrint } from '../prints.js';
+import { addItem, editItem, getOrder, handleOrder, listOrders, menu, publicOrder, removeItem, soldToday } from '../store.js';
+import { startOfToday } from '../reports.js';
 
 type Body = Record<string, unknown>;
 
@@ -23,7 +25,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
         )
         .all() as { birthDate: string | null }[]
     ).map((r) => ({ ...r, age: r.birthDate ? ageOn(r.birthDate) : null }));
-    return { pins, prints: listPrints().map(publicPrint) };
+    return { pins, prints: listPrints().map(publicPrint), orders: listOrders().map(publicOrder), menu: menu(), soldToday: soldToday(startOfToday()) };
   });
 
   app.post<{ Params: { id: string } }>('/api/pin-requests/:id', async (request, reply) => {
@@ -43,6 +45,51 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
     // Only if nobody else has started playing there since.
     if (!hub.sessionOn(row.pc_name)) {
       hub.messagePc(row.pc_name, approve ? `${customer.username}: your new PIN works now. You can log in.` : `${customer.username}: your new PIN was not approved. Please go to the counter.`);
+    }
+    hub.broadcastSnapshot();
+    return { ok: true };
+  });
+
+  // ---------------- Merienda / store ----------------
+  app.post('/api/store/items', async (request, reply) => {
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
+    const body = (request.body ?? {}) as Body;
+    const result = addItem(String(body.name ?? ''), Number(body.price));
+    if (typeof result === 'string') return reply.code(400).send({ error: result });
+    logActivity(staff, 'store_add', `${result.name} (₱${result.price})`);
+    hub.pushMenuChange();
+    return result;
+  });
+
+  app.post<{ Params: { id: string } }>('/api/store/items/:id', async (request, reply) => {
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
+    const error = editItem(Number(request.params.id), (request.body ?? {}) as Body);
+    if (error) return reply.code(400).send({ error });
+    hub.pushMenuChange();
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/store/items/:id', async (request, reply) => {
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
+    removeItem(Number(request.params.id));
+    hub.pushMenuChange();
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/orders/:id', async (request, reply) => {
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
+    const status = ((request.body ?? {}) as Body).status;
+    if (status !== 'delivered' && status !== 'cancelled') return reply.code(400).send({ error: 'Unknown status.' });
+    const order = getOrder(Number(request.params.id));
+    if (!order) return reply.code(404).send({ error: 'Order not found.' });
+    if (order.status === 'waiting') {
+      handleOrder(order.id, status, staff.username);
+      logActivity(staff, status === 'delivered' ? 'order_delivered' : 'order_cancelled', `${order.username}, ₱${order.total}`);
+      hub.messageCustomer(order.customer_id, status === 'delivered' ? 'Your merienda is on the way. Pay at the counter.' : 'Sorry, your merienda order could not be filled. Ask at the counter.');
     }
     hub.broadcastSnapshot();
     return { ok: true };

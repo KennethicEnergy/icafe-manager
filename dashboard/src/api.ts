@@ -56,8 +56,11 @@ export interface Settings {
   webActivity: boolean;
   liveView: boolean;
   freeMinutesPerDay: number;
+  forgotPin: boolean;
   printing: boolean;
   printEmail: string;
+  store: boolean;
+  storeName: string;
 }
 
 export type PublicShop = Pick<Settings, 'shopName' | 'theme' | 'accent'>;
@@ -101,6 +104,27 @@ export interface PrintJob {
   handledBy: string | null;
   hasFile: boolean;
   opensInBrowser: boolean;
+}
+
+export interface StoreItem {
+  id: number;
+  name: string;
+  price: number;
+  in_stock: number;
+  sort: number;
+}
+
+export interface Order {
+  id: number;
+  customerId: number;
+  username: string;
+  pcName: string;
+  total: number;
+  note: string | null;
+  status: 'waiting' | 'delivered' | 'cancelled';
+  createdAt: number;
+  handledBy: string | null;
+  lines: { name: string; price: number; qty: number }[];
 }
 
 export interface CashCount {

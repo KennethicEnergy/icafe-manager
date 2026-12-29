@@ -424,6 +424,65 @@ test('printing: only from a PC in use, real files only, staff get it, customer i
   dashboard.close();
 });
 
+test('merienda: staff keep a stock list, orders use shop prices, only when turned on', async () => {
+  const id = await customer('hungry', 60);
+  const p = await pc('S1');
+  const dashboard = await socket('/ws/admin', { cookie });
+  const order = async (items, note) => {
+    p.json({ type: 'order', items, note });
+    return (await until(() => p.inbox.slice(p.mark).find((m) => m.type.startsWith('order')))) ?? { type: 'none' };
+  };
+  // Off by default.
+  assert.match((await order([{ id: 1, qty: 1 }])).message, /./);
+  await call('/api/settings', 'PUT', { store: true, storeName: 'Merienda' });
+
+  const coke = (await call('/api/store/items', 'POST', { name: '  Coke mismo ', price: 25 })).body;
+  assert.deepEqual([coke.name, coke.price, coke.in_stock], ['Coke mismo', 25, 1]);
+  const chips = (await call('/api/store/items', 'POST', { name: 'Piattos', price: 18.5 })).body;
+  assert.equal((await call('/api/store/items', 'POST', { name: 'Free?', price: -1 })).status, 400);
+  assert.equal((await call('/api/store/items', 'POST', { name: '', price: 5 })).status, 400);
+  assert.equal((await call('/api/store/items', 'POST', { name: 'Staff only?', price: 5 }, '')).status, 401);
+  assert.ok(await until(() => p.last('settings')?.menu?.length === 2));
+
+  p.json({ type: 'login', username: 'hungry', pin: '1234' });
+  await p.reply('loginOk');
+  // The price comes from the shop, not the PC. Out-of-stock and junk lines are dropped.
+  await call(`/api/store/items/${chips.id}`, 'POST', { inStock: false });
+  assert.ok(await until(() => p.last('settings').menu.length === 1));
+  assert.match((await order([{ id: chips.id, qty: 1 }])).message, /no longer in stock/);
+  const ok = await order([{ id: coke.id, qty: 2, price: 0 }, { id: 9999, qty: 1 }], 'Yelo pedeng extra');
+  assert.equal(ok.type, 'orderOk');
+  assert.equal(ok.total, 50);
+  assert.equal((await until(() => dashboard.last('alert'))).kind, 'order');
+
+  const [o] = (await call('/api/requests')).body.orders;
+  assert.deepEqual([o.username, o.pcName, o.total, o.note, o.status], ['hungry', 'S1', 50, 'Yelo pedeng extra', 'waiting']);
+  assert.deepEqual(o.lines, [{ name: 'Coke mismo', price: 25, qty: 2 }]);
+  assert.ok(await until(() => dashboard.last('pcs').requests >= 1));
+
+  assert.equal((await call(`/api/orders/${o.id}`, 'POST', { status: 'delivered' }, '')).status, 401);
+  await call(`/api/orders/${o.id}`, 'POST', { status: 'delivered' });
+  assert.match((await until(() => p.last('message'))).text, /on the way/);
+  const after = (await call('/api/requests')).body;
+  assert.equal(after.orders[0].status, 'delivered');
+  assert.deepEqual([after.soldToday.count, after.soldToday.pesos], [1, 50]);
+
+  // Editing the menu later does not change past orders.
+  await call(`/api/store/items/${coke.id}`, 'POST', { price: 30, name: 'Coke 1.5L' });
+  assert.equal((await call('/api/requests')).body.orders[0].lines[0].price, 25);
+  await call(`/api/store/items/${chips.id}`, 'DELETE');
+  assert.equal((await call('/api/requests')).body.menu.length, 1);
+
+  await call('/api/settings', 'PUT', { store: false });
+  assert.ok(await until(() => p.last('settings').menu.length === 0));
+  assert.match((await order([{ id: coke.id, qty: 1 }])).message, /./);
+  assert.ok(id);
+  p.json({ type: 'logout' });
+  await p.reply('lock');
+  p.close();
+  dashboard.close();
+});
+
 test('refuses to start with the example key or password', async () => {
   const start = (env) =>
     new Promise((resolve) => {
