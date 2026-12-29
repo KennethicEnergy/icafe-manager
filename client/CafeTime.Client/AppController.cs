@@ -66,6 +66,8 @@ internal sealed class AppController : IDisposable
     public void Start()
     {
         _lock.SetShopInfo("CafeTime", _pcName, 0);
+        if (!_config.TestMode)
+            NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS | NativeMethods.ES_SYSTEM_REQUIRED);
         EnterLocked(message: null, reboot: false, closeApps: false);
         if (string.IsNullOrWhiteSpace(_config.ClientKey)) _lock.ShowError("Setup needed: clientKey is missing in config.json.");
         _connection.Start();
