@@ -139,13 +139,13 @@ try {
   ui('set', 'NoteBox', 'Yelo please ñ');
   shot('order');
   ui('invoke', 'SendButton');
-  const placed = await until('order arrives', async () => (await call('/api/requests')).body.orders[0]);
+  const placed = await until('order arrives', async () => (await call('/api/requests')).orders[0]);
   assert.deepEqual([placed.total, placed.note, placed.lines[0].name, placed.lines[0].qty], [50, 'Yelo please ñ', 'Coke mismo', 2]);
   await until('customer sees it was sent', () => ui('exists', 'ResultText').includes('Order sent'));
   await call(`/api/orders/${placed.id}`, 'POST', { status: 'delivered' });
   await until('customer told it is coming', () => ui('exists', 'StaffMessageText').includes('on the way'));
   ui('invoke', 'MessageOkButton');
-  assert.ok(coke.body.id);
+  assert.ok(coke.id);
   console.log('ok order merienda from the notch');
 
   children.push(spawn('cmd', ['/c', 'start', 'msedge', '--no-first-run', '--start-maximized', `--user-data-dir=${path.join(os.tmpdir(), 'edge-ct')}`, 'https://example.com/some/page?private=1'], { stdio: 'ignore' }));
