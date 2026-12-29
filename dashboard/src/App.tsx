@@ -5,16 +5,18 @@ import { applyTheme } from './theme';
 import { Login } from './pages/Login';
 import { PcsPage } from './pages/Pcs';
 import { CustomersPage } from './pages/Customers';
+import { RequestsPage } from './pages/Requests';
 import { SalesPage } from './pages/Sales';
 import { SettingsPage } from './pages/Settings';
 import { InterruptionBanner } from './components/InterruptionBanner';
 import { ActivityPage } from './pages/Activity';
 
-type Tab = 'pcs' | 'customers' | 'sales' | 'activity' | 'settings';
+type Tab = 'pcs' | 'customers' | 'requests' | 'sales' | 'activity' | 'settings';
 
 const TABS: { id: Tab; label: string; superOnly?: boolean }[] = [
   { id: 'pcs', label: 'PCs' },
   { id: 'customers', label: 'Customers' },
+  { id: 'requests', label: 'Requests' },
   { id: 'sales', label: 'Sales' },
   { id: 'activity', label: 'Activity', superOnly: true },
   { id: 'settings', label: 'Settings' },
@@ -23,6 +25,8 @@ const TABS: { id: Tab; label: string; superOnly?: boolean }[] = [
 const ALERT_TEXT: Record<AlertKind, string> = {
   callStaff: 'is calling staff',
   restartFailed: 'did not restart after a session. Restart it by hand when it is free',
+  pinRequest: 'asks for a new PIN',
+  print: 'sent a file to print',
 };
 
 function tabFromHash(): Tab {
@@ -88,6 +92,7 @@ export default function App() {
                 className={`ct-btn px-3 py-2 text-sm font-medium ${tab === t.id ? 'ct-primary' : 'ct-hover text-zinc-700'}`}
               >
                 {t.label}
+                {t.id === 'requests' && <Count n={live.requests} />}
               </a>
             ))}
           </nav>
@@ -105,9 +110,15 @@ export default function App() {
                 <strong>{a.pcName}</strong> {ALERT_TEXT[a.kind]}{a.username ? ` (${a.username})` : ''} ·{' '}
                 {new Date(a.at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}
               </span>
-              <button onClick={() => live.dismiss(a.id)} className="font-medium underline">
-                Done
-              </button>
+              {a.kind === 'print' || a.kind === 'pinRequest' ? (
+                <a href="#requests" onClick={() => live.dismiss(a.id)} className="font-medium underline">
+                  Open
+                </a>
+              ) : (
+                <button onClick={() => live.dismiss(a.id)} className="font-medium underline">
+                  Done
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -120,6 +131,7 @@ export default function App() {
       <main className="px-4 pt-4">
         {tab === 'pcs' && <PcsPage pcs={live.pcs} me={me} live={live} settings={settings} />}
         {tab === 'customers' && settings && <CustomersPage settings={settings} me={me} />}
+        {tab === 'requests' && <RequestsPage waiting={live.requests} printEmail={settings?.printing ? settings.printEmail : ''} />}
         {tab === 'sales' && <SalesPage />}
         {tab === 'activity' && me.role === 'owner' && <ActivityPage />}
         {tab === 'settings' && settings && <SettingsPage me={me} settings={settings} onSaved={setSettings} />}
@@ -127,11 +139,17 @@ export default function App() {
 
       <nav className="fixed inset-x-0 bottom-0 z-40 flex ct-bar border-t pb-[env(safe-area-inset-bottom)] sm:hidden">
         {tabs.map((t) => (
-          <a key={t.id} href={`#${t.id}`} className={`flex-1 py-3 text-center text-sm font-medium ${tab === t.id ? 'text-zinc-900' : 'text-zinc-600'}`}>
+          <a key={t.id} href={`#${t.id}`} className={`flex-auto px-0.5 py-3 text-center text-xs font-medium ${tab === t.id ? 'text-zinc-900' : 'text-zinc-600'}`}>
             {t.label}
+            {t.id === 'requests' && <Count n={live.requests} />}
           </a>
         ))}
       </nav>
     </div>
   );
+}
+
+function Count({ n }: { n: number }) {
+  if (!n) return null;
+  return <span className="ml-1 inline-flex min-w-5 justify-center rounded-full bg-red-700 px-1.5 text-xs font-semibold leading-5 text-white">{n}</span>;
 }

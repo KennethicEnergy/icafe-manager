@@ -1,7 +1,5 @@
 using System.Text.Json;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace CafeTime.Client;
@@ -35,6 +33,10 @@ internal sealed class AppController : IDisposable
     private readonly WebActivity _web;
 
     private ClientState _state = ClientState.Locked;
+    private readonly PrintSender _printSender;
+    private PrintWindow? _print;
+    private string _shopName = "CafeTime";
+    private string _printEmail = "";
     private bool _webActivityOn;
     private DateTime _endsAtUtc;
     private bool _warned5;
@@ -54,12 +56,17 @@ internal sealed class AppController : IDisposable
         _screen = new ScreenCapture(_connection.SendFrameAsync);
         _web = new WebActivity(site => _connection.Send(new { type = "web", site }));
 
+        _printSender = new PrintSender(config);
         _connection.ConnectionChanged += OnConnectionChanged;
         _connection.MessageReceived += OnMessage;
         _lock.LoginRequested += (username, pin) => _connection.Send(new { type = "login", username, pin });
-        _lock.RegisterRequested += (username, pin) => _connection.Send(new { type = "register", username, pin });
+        _lock.RegisterRequested += form =>
+            _connection.Send(new { type = "register", username = form.Username, pin = form.Pin, fullName = form.FullName, birthDate = form.BirthDate });
+        _lock.NewPinRequested += form =>
+            _connection.Send(new { type = "forgotPin", username = form.Username, pin = form.Pin, fullName = form.FullName, birthDate = form.BirthDate });
         _lock.ExitRequested += ExitForTesting;
         _notch.LogoutRequested += OnLogoutRequested;
+        _notch.PrintRequested += OpenPrint;
         _notch.CallStaffRequested += () => _connection.Send(new { type = "callStaff" });
         _ticker.Tick += (_, _) => OnTick();
     }
@@ -85,6 +92,7 @@ internal sealed class AppController : IDisposable
         _state = ClientState.Locked;
         _connection.CurrentUser = null;
         StopMonitoring();
+        ClosePrint();
         _notch.Hide();
         _keyboard.Enabled = !_config.TestMode;
         if (!_config.TestMode) Taskbar.SetVisible(false);
@@ -144,8 +152,27 @@ internal sealed class AppController : IDisposable
         if (_webActivityOn) _web.Start();
     }
 
+    private void OpenPrint()
+    {
+        if (_state != ClientState.Session) return;
+        if (_print is null)
+        {
+            _print = new PrintWindow(_printSender, _printEmail);
+            _print.Closed += (_, _) => _print = null;
+            _print.Show();
+        }
+        _print.Activate();
+    }
+
+    private void ClosePrint()
+    {
+        _print?.CloseNow();
+        _print = null;
+    }
+
     private void EnterMaintenance()
     {
+        ClosePrint();
         _state = ClientState.Maintenance;
         StopMonitoring();
         _keyboard.Enabled = false;
@@ -157,7 +184,11 @@ internal sealed class AppController : IDisposable
     private void ApplyShopSettings(JsonElement msg)
     {
         Theme.Apply(Str(msg, "theme"), Str(msg, "accent"));
-        _lock.SetShopInfo(Str(msg, "shopName") ?? "CafeTime", _pcName, Num(msg, "ratePerHour"));
+        _shopName = Str(msg, "shopName") ?? "CafeTime";
+        _lock.SetShopInfo(_shopName, _pcName, Num(msg, "ratePerHour"));
+        _lock.SetForgotPin(Bool(msg, "forgotPin"));
+        _notch.SetPrinting(Bool(msg, "printing"));
+        _printEmail = Str(msg, "printEmail") ?? "";
         // A v1.0 server does not send this; sign-up was always on there.
         _lock.SetRegistration(!msg.TryGetProperty("allowRegistration", out _) || Bool(msg, "allowRegistration"));
         _webActivityOn = Bool(msg, "webActivity");
@@ -231,8 +262,13 @@ internal sealed class AppController : IDisposable
 
             case "loginError":
             case "registerError":
+            case "forgotPinError":
             case "error":
                 if (_state == ClientState.Locked) _lock.ShowError(Str(msg, "message") ?? "Something went wrong.");
+                break;
+
+            case "forgotPinOk":
+                _lock.OnNewPinRequested();
                 break;
 
             case "registerOk":
@@ -259,7 +295,7 @@ internal sealed class AppController : IDisposable
                 break;
 
             case "message":
-                MessageWindow.Show(Str(msg, "text") ?? "");
+                MessageWindow.Pop(_shopName, Str(msg, "text") ?? "");
                 break;
 
             case "command":
@@ -377,52 +413,5 @@ internal sealed class AppController : IDisposable
         StopMonitoring();
         _connection.Dispose();
         _keyboard.Dispose();
-    }
-}
-
-/// <summary>A message from the staff, shown on top of everything until the customer taps OK (or 60 seconds pass).</summary>
-internal static class MessageWindow
-{
-    public static void Show(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return;
-        var ok = new Button
-        {
-            Content = "OK",
-            Padding = new Thickness(28, 8, 28, 8),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 18, 0, 0),
-            IsDefault = true,
-        };
-        var window = new Window
-        {
-            Title = "Message from the staff",
-            WindowStyle = WindowStyle.ToolWindow,
-            ResizeMode = ResizeMode.NoResize,
-            SizeToContent = SizeToContent.WidthAndHeight,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen,
-            Topmost = true,
-            ShowInTaskbar = false,
-            Content = new StackPanel
-            {
-                Margin = new Thickness(24),
-                Children =
-                {
-                    new TextBlock { Text = "Message from the staff", FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 0, 0, 8) },
-                    new TextBlock { Text = text, FontSize = 15, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, Foreground = Brushes.Black },
-                    ok,
-                },
-            },
-        };
-        ok.Click += (_, _) => window.Close();
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            window.Close();
-        };
-        window.Closed += (_, _) => timer.Stop();
-        timer.Start();
-        window.Show();
     }
 }

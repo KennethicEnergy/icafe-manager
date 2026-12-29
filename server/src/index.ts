@@ -10,6 +10,8 @@ import { COOKIE, staffFromToken } from './auth.js';
 import { hashSecret } from './security.js';
 import { adminRoutes } from './routes/admin.js';
 import { publicRoutes } from './routes/public.js';
+import { requestRoutes } from './routes/requests.js';
+import { cleanUpPrints } from './prints.js';
 import * as hub from './hub.js';
 
 function ensureOwner(): void {
@@ -54,6 +56,7 @@ async function main(): Promise<void> {
 
   await app.register(publicRoutes);
   await app.register(adminRoutes);
+  await app.register(requestRoutes);
   app.get('/api/health', async () => ({ ok: true, time: Date.now() }));
 
   if (fs.existsSync(config.dashboardDir)) {
@@ -76,6 +79,9 @@ async function main(): Promise<void> {
       .catch((err) => console.error('[backup] Failed:', err));
   runBackup();
   setInterval(runBackup, 24 * 3_600_000);
+
+  cleanUpPrints();
+  setInterval(() => cleanUpPrints(), 10 * 60_000);
 
   await app.listen({ host: '0.0.0.0', port: config.port });
   console.log(`CafeTime server running on port ${config.port}`);

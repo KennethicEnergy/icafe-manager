@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
 import { db, getSettings, saveSettings, THEMES, transaction, type CustomerRow, type Settings } from '../db.js';
-import { registerCustomer } from '../customers.js';
+import { ageOn, checkDetails, registerCustomer } from '../customers.js';
 import { COOKIE, createStaffToken, findStaffByUsername, requireStaff, revokeStaffToken } from '../auth.js';
 import { hashSecret, verifySecret, USERNAME_RE, PIN_RE } from '../security.js';
 import { quote } from '../pricing.js';
@@ -17,6 +17,7 @@ function publicCustomer(c: CustomerRow) {
   return {
     id: c.id,
     username: c.username,
+    fullName: c.full_name,
     balanceSec: Math.floor(c.balance_ms / 1000),
     banned: c.banned === 1,
     createdAt: c.created_at,
@@ -129,7 +130,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const q = (request.query.q ?? '').trim();
     const rows = (
       q
-        ? db.prepare(`SELECT * FROM customers WHERE username LIKE ? ORDER BY MAX(COALESCE(last_seen_at, 0), created_at) DESC LIMIT 100`).all(`%${q}%`)
+        ? db.prepare(`SELECT * FROM customers WHERE username LIKE ?1 OR full_name LIKE ?1 ORDER BY MAX(COALESCE(last_seen_at, 0), created_at) DESC LIMIT 100`).all(`%${q}%`)
         : db.prepare(`SELECT * FROM customers ORDER BY MAX(COALESCE(last_seen_at, 0), created_at) DESC LIMIT 100`).all()
     ) as unknown as CustomerRow[];
     return rows.map(publicCustomer);
@@ -139,7 +140,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const staff = requireStaff(request, reply);
     if (!staff) return;
     const body = (request.body ?? {}) as Body;
-    const result = registerCustomer(String(body.username ?? '').trim(), String(body.pin ?? ''));
+    const details = body.fullName === undefined ? null : checkDetails(body.fullName, body.birthDate);
+    if (typeof details === 'string') return reply.code(400).send({ error: details });
+    const result = registerCustomer(String(body.username ?? '').trim(), String(body.pin ?? ''), details);
     if (!result.ok) return reply.code(400).send({ error: result.error });
     logActivity(staff, 'create_customer', result.customer.username);
     return publicCustomer(result.customer);
@@ -161,7 +164,26 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
          FROM topups t WHERE t.customer_id = ? ORDER BY t.created_at DESC LIMIT 30`,
       )
       .all(customer.id);
-    return { ...publicCustomer(customer), sessions, topups };
+    return {
+      ...publicCustomer(customer),
+      birthDate: customer.birth_date,
+      age: customer.birth_date ? ageOn(customer.birth_date) : null,
+      sessions,
+      topups,
+    };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/customers/:id/details', async (request, reply) => {
+    const staff = requireStaff(request, reply);
+    if (!staff) return;
+    const body = (request.body ?? {}) as Body;
+    const details = checkDetails(body.fullName, body.birthDate);
+    if (typeof details === 'string') return reply.code(400).send({ error: details });
+    const id = Number(request.params.id);
+    const result = db.prepare(`UPDATE customers SET full_name = ?, birth_date = ? WHERE id = ?`).run(details.fullName, details.birthDate, id);
+    if (result.changes === 0) return reply.code(404).send({ error: 'Customer not found.' });
+    logActivity(staff, 'edit_details', customerName(id));
+    return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>('/api/customers/:id/topup', async (request, reply) => {
@@ -368,7 +390,11 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (!Number.isInteger(freeMinutesPerDay) || freeMinutesPerDay < 0 || freeMinutesPerDay > 1440) {
       return reply.code(400).send({ error: 'Free minutes per day must be a whole number from 0 to 1,440.' });
     }
-    const flag = (key: 'rebootOnEnd' | 'allowRegistration' | 'webActivity' | 'liveView') =>
+    const printEmail = String(body.printEmail ?? current.printEmail).trim();
+    if (printEmail !== '' && (printEmail.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(printEmail))) {
+      return reply.code(400).send({ error: 'Check the email address for printing.' });
+    }
+    const flag = (key: 'printing' | 'rebootOnEnd' | 'allowRegistration' | 'webActivity' | 'liveView') =>
       body[key] === undefined ? current[key] : Boolean(body[key]);
     const settings: Settings = {
       shopName,
@@ -381,6 +407,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       webActivity: flag('webActivity'),
       liveView: flag('liveView'),
       freeMinutesPerDay,
+      printing: flag('printing'),
+      printEmail,
     };
     saveSettings(settings);
     const changes = (Object.keys(settings) as (keyof Settings)[])

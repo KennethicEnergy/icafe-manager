@@ -22,6 +22,22 @@ function Invoke-Npm([string] $Folder, [string[]] $Arguments) {
     finally { Pop-Location }
 }
 
+# Extracted a new version into a different folder? Bring the accounts, sales and settings over from the old one,
+# instead of quietly starting again with an empty shop.
+$task = Get-ScheduledTask -TaskName 'CafeTime Server' -ErrorAction SilentlyContinue
+$oldServer = if ($task) { [string] $task.Actions[0].WorkingDirectory }
+if ($oldServer -and $oldServer.TrimEnd('\') -ne $server -and -not (Test-Path $envFile) -and (Test-Path (Join-Path $oldServer '.env'))) {
+    Write-Host "`nFound your CafeTime in $oldServer. Bringing its accounts, sales and settings here..."
+    Stop-ScheduledTask -TaskName 'CafeTime Server'
+    foreach ($try in 1..20) {
+        if (-not (Get-NetTCPConnection -LocalPort 4000 -State Listen -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (Test-Path (Join-Path $oldServer 'data')) { Copy-Item (Join-Path $oldServer 'data') $server -Recurse -Force }
+    Copy-Item (Join-Path $oldServer '.env') $envFile
+    Write-Host 'Done. The old folder is still there as a copy; delete it once everything looks right.'
+}
+
 if (-not (Test-Path $envFile)) {
     Write-Host "`nFirst-time setup: choose the super admin login (this is you, not your staff)."
     if (-not $Username) { $Username = Read-Host 'Username (3 to 20 letters, numbers or _)' }

@@ -57,4 +57,18 @@ WaitFor { (ThisPc).online } 90 'installing works while the file is held for a fe
 & "$usb\uninstall.ps1"
 Assert (-not (Test-Path C:\CafeTime)) 'uninstall removes the client'
 Assert (-not (Get-ItemProperty $policy).DisableTaskMgr) 'uninstall brings Task Manager back'
+# --- a new version extracted into another folder keeps the accounts
+$customer = @{ username = 'suki'; pin = '1234'; fullName = 'Suki Santos'; birthDate = '2009-06-01' } | ConvertTo-Json
+Invoke-RestMethod http://127.0.0.1:4000/api/customers -Method Post -Body $customer -ContentType application/json -WebSession $web | Out-Null
+$next = "$env:TEMP\next version"
+New-Item -ItemType Directory $next | Out-Null
+Copy-Item "$root\*" $next -Recurse -Exclude config.json
+Remove-Item "$next\server\.env", "$next\server\data" -Recurse -Force
+& "$next\setup.ps1"
+Invoke-RestMethod http://127.0.0.1:4000/api/auth/login -Method Post -Body $login -ContentType application/json -SessionVariable web | Out-Null
+$found = @(Invoke-RestMethod 'http://127.0.0.1:4000/api/customers?q=suki' -WebSession $web)
+Assert ($found.Count -eq 1 -and $found[0].fullName -eq 'Suki Santos') 'a new version in another folder keeps the customers'
+Assert ((Get-ScheduledTask -TaskName 'CafeTime Server').Actions[0].WorkingDirectory -like '*\next version\server') 'and runs from the new folder'
+Assert ((Get-Content "$next\config.json" -Raw) -eq (Get-Content "$root\config.json" -Raw)) 'and the rental PCs keep the same key'
+
 Unregister-ScheduledTask -TaskName 'CafeTime Server' -Confirm:$false

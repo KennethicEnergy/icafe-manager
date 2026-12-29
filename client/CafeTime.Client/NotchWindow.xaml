@@ -65,6 +65,7 @@
                     <TextBlock x:Name="PcText" HorizontalAlignment="Right" FontSize="13" />
                 </DockPanel>
                 <Button x:Name="LogoutButton" Style="{StaticResource NotchButton}" Content="Log out (keeps your unused time)" Click="Logout_Click" />
+                <Button x:Name="PrintButton" Style="{StaticResource NotchButton}" Content="Print a file" Click="Print_Click" Visibility="Collapsed" />
                 <Button x:Name="CallStaffButton" Style="{StaticResource NotchButton}" Content="Call staff" Click="CallStaff_Click" />
             </StackPanel>
         </StackPanel>

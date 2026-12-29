@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Interruption, Pc } from './api';
 
-export type AlertKind = 'callStaff' | 'restartFailed';
+export type AlertKind = 'callStaff' | 'restartFailed' | 'pinRequest' | 'print';
 
 export interface StaffAlert {
   id: string;
@@ -31,6 +31,7 @@ export function useLive(enabled: boolean) {
   const [pcs, setPcs] = useState<Pc[]>([]);
   const [connected, setConnected] = useState(false);
   const [interruption, setInterruption] = useState<Interruption | null>(null);
+  const [requests, setRequests] = useState(0);
   const [alerts, setAlerts] = useState<StaffAlert[]>([]);
   const [frame, setFrame] = useState<string | null>(null);
   const [watchError, setWatchError] = useState('');
@@ -79,6 +80,7 @@ export function useLive(enabled: boolean) {
         }
         if (msg.type === 'pcs') {
           setPcs(msg.pcs);
+          setRequests(msg.requests ?? 0);
           setInterruption(msg.interruption ?? null);
         }
         if (msg.type === 'alert') {
@@ -103,7 +105,7 @@ export function useLive(enabled: boolean) {
   }, [enabled, showFrame]);
 
   const dismiss = (id: string) => setAlerts((list) => list.filter((a) => a.id !== id));
-  return { interruption, pcs, connected, alerts, dismiss, frame, watchError, watch };
+  return { interruption, requests, pcs, connected, alerts, dismiss, frame, watchError, watch };
 }
 
 export type Live = ReturnType<typeof useLive>;

@@ -71,11 +71,16 @@ try {
   await until('sign-up shown', () => ui('exists', 'SwitchModeButton').startsWith('yes'));
   ui('invoke', 'SwitchModeButton');
   ui('set', 'UsernameBox', 'juan23');
+  ui('set', 'FullNameBox', 'Juan dela Cruz');
+  ui('set', 'BirthDateBox', '1/5/2010');
+  assert.match(ui('value', 'BirthDateBox'), /^01\/05\/2010$/);
   ui('set', 'PinBox', '1234');
   ui('set', 'ConfirmPinBox', '1234');
   shot('register');
   ui('invoke', 'SubmitButton');
   const customer = await until('registered', async () => (await call('/api/customers')).find((c) => c.username === 'juan23'));
+  const born = await call(`/api/customers/${customer.id}`);
+  assert.deepEqual([born.fullName, born.birthDate], ['Juan dela Cruz', '2010-01-05']);
   console.log('ok register on the lock screen');
 
   await call(`/api/customers/${customer.id}/topup`, 'POST', { pesos: 50 });
@@ -84,6 +89,39 @@ try {
   ui('invoke', 'SubmitButton');
   await until('logged in', async () => (await pc()).session?.username === 'juan23');
   console.log('ok log in');
+
+  await call('/api/settings', 'PUT', { printEmail: 'prints@example.com' });
+  const picker = 'Choose a file to print';
+  const homework = path.join(out, 'Science homework.pdf');
+  fs.writeFileSync(homework, '%PDF-1.4 homework');
+  ui('clicktop');
+  await until('print button', () => ui('exists', 'PrintButton').startsWith('yes'));
+  shot('notch-open');
+  ui('invoke', 'PrintButton');
+  await until('print window', () => ui('exists', 'ChooseButton').startsWith('yes'));
+  assert.match(ui('exists', 'EmailText'), /prints@example\.com/);
+  ui('invoke', 'ChooseButton');
+  await until('file picker', () => ui('picker', picker) === 'yes');
+  ui('pick', picker, homework);
+  await until('file chosen', () => ui('exists', 'FileText').includes('Science homework.pdf'));
+  ui('set', 'CopiesBox', '2');
+  ui('set', 'NoteBox', 'Stapled po, salamat ñ');
+  await wait(500);
+  shot('print');
+  ui('invoke', 'SendButton');
+  const print = await until('print request arrives', async () => (await call('/api/requests')).prints[0]);
+  assert.deepEqual([print.fileName, print.copies, print.color, print.note, print.username], ['Science homework.pdf', 2, false, 'Stapled po, salamat ñ', 'juan23']);
+  const file = await fetch(`${base}/api/prints/${print.id}/file`, { headers: { cookie } });
+  assert.equal(await file.text(), '%PDF-1.4 homework');
+  await until('customer sees it was sent', () => ui('exists', 'ResultText').includes('Sent!'));
+  await call(`/api/prints/${print.id}`, 'POST', { status: 'printed' });
+  await until('customer is told it is printed', () => ui('exists', 'StaffMessageText').includes('is printed'));
+  await wait(500);
+  shot('message');
+  ui('invoke', 'MessageOkButton');
+  ui('invoke', 'ClosePrintButton');
+  await until('print window closed', () => ui('exists', 'ChooseButton') === 'no');
+  console.log('ok print a file from the notch');
 
   children.push(spawn('cmd', ['/c', 'start', 'msedge', '--no-first-run', '--start-maximized', `--user-data-dir=${path.join(os.tmpdir(), 'edge-ct')}`, 'https://example.com/some/page?private=1'], { stdio: 'ignore' }));
   await until('website seen', async () => (await pc()).session.site === 'example.com', 60);
@@ -120,7 +158,17 @@ try {
   assert.equal(ui('exists', 'UsernameBox'), 'no');
   console.log('ok session carries on after a server restart');
 
+  // Leave the file picker open while the session ends: it must not stay on the locked PC.
+  if (!ui('exists', 'PrintButton').startsWith('yes')) ui('clicktop');
+  await until('print button again', () => ui('exists', 'PrintButton').startsWith('yes'));
+  ui('invoke', 'PrintButton');
+  await until('print window again', () => ui('exists', 'ChooseButton').startsWith('yes'));
+  ui('invoke', 'ChooseButton');
+  await until('file picker again', () => ui('picker', picker) === 'yes');
   await call('/api/pcs/PC01/end', 'POST');
+  await until('file picker closed', () => ui('picker', picker) === 'no');
+  assert.equal(ui('exists', 'ChooseButton'), 'no');
+  console.log('ok the file picker closes when the PC locks');
   await until('locked again', () => ui('exists', 'UsernameBox').startsWith('yes'));
   assert.equal((await pc()).session, null);
   console.log('ok locks when the session ends');
@@ -132,6 +180,29 @@ try {
   assert.ok((await call('/api/activity')).events.some((e) => e.action === 'restart_failed' && e.detail.startsWith('PC01')));
   console.log('ok a PC that does not restart goes back to the log-in screen and is reported');
   admin.close();
+
+  ui('invoke', 'ForgotButton');
+  ui('set', 'UsernameBox', 'juan23');
+  ui('set', 'FullNameBox', 'juan DELA cruz');
+  ui('set', 'BirthDateBox', '01052010');
+  ui('set', 'PinBox', '5678');
+  ui('set', 'ConfirmPinBox', '5678');
+  await wait(300);
+  shot('forgot-pin');
+  ui('invoke', 'SubmitButton');
+  const [asked] = await until('new PIN request arrives', async () => { const { pins } = await call('/api/requests'); return pins.length && pins; });
+  assert.equal(asked.username, 'juan23');
+  await until('request sent message', () => ui('exists', 'MessageText').includes('Request sent'));
+  await call(`/api/pin-requests/${asked.id}`, 'POST', { approve: true });
+  await until('customer is told the PIN works', () => ui('exists', 'StaffMessageText').includes('new PIN works'));
+  ui('invoke', 'MessageOkButton');
+  ui('set', 'UsernameBox', 'juan23');
+  ui('set', 'PinBox', '5678');
+  ui('invoke', 'SubmitButton');
+  await until('logged in with the new PIN', async () => (await pc()).session?.username === 'juan23');
+  await call('/api/pcs/PC01/end', 'POST');
+  await until('locked after the new PIN', async () => (await pc()).session === null && ui('exists', 'StatusText') === 'no', 30);
+  console.log('ok forgot PIN: asked on the PC, approved by staff, works');
 
   await wait(1000);
   await call('/api/pcs/PC01/command', 'POST', { action: 'unlock' });

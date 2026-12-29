@@ -5,8 +5,9 @@
 import type { WebSocket } from 'ws';
 import { config } from './config.js';
 import { db, getSettings, openSessions, transaction, type CustomerRow, type OpenSession, type Settings } from './db.js';
-import { verifySecret, safeEqual, PC_NAME_RE } from './security.js';
-import { registerCustomer } from './customers.js';
+import { hashSecret, verifySecret, safeEqual, PC_NAME_RE, PIN_RE } from './security.js';
+import { checkDetails, detailsMatch, registerCustomer } from './customers.js';
+import { waitingPrints } from './prints.js';
 import type { StaffUser } from './auth.js';
 import { logActivity } from './activity.js';
 
@@ -20,6 +21,10 @@ const MAX_FAILED_PINS = 5;
 const PIN_LOCK_MS = 5 * 60_000;
 const REGISTRATIONS_PER_PC = 5;
 const REGISTRATION_WINDOW_MS = 10 * 60_000;
+/** Wrong guesses at someone's name and birth date, per PC and per account. */
+const PIN_REQUEST_TRIES = 5;
+const PIN_REQUEST_WINDOW_MS = 30 * 60_000;
+const PIN_REQUEST_KEEP_MS = 24 * 3_600_000;
 const CALL_STAFF_COOLDOWN_MS = 30_000;
 /** A PC that has not been heard from this long (heartbeats come every 5 s) counts as silent. */
 const SILENT_MS = 12_000;
@@ -95,6 +100,7 @@ const adminSockets = new Map<WebSocket, StaffUser>();
 /** Which PC each dashboard is viewing: one at a time. */
 const watches = new Map<WebSocket, Watch>();
 const registrations = new Map<string, number[]>();
+const pinRequestMisses = new Map<string, number[]>();
 
 function send(socket: WebSocket, message: Record<string, unknown>): void {
   if (socket.readyState === 1) socket.send(JSON.stringify(message));
@@ -235,7 +241,10 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
         db.prepare(`UPDATE pcs SET last_seen_at = ? WHERE name = ?`).run(conn.lastHeartbeat, conn.name);
         break;
       case 'register':
-        handleRegister(conn, String(msg.username ?? ''), String(msg.pin ?? ''));
+        handleRegister(conn, msg);
+        break;
+      case 'forgotPin':
+        handleForgotPin(conn, msg);
         break;
       case 'login':
         handleLogin(conn, String(msg.username ?? '').trim(), String(msg.pin ?? ''));
@@ -252,7 +261,7 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
       case 'restartFailed': {
         const problem = String(msg.problem ?? '').slice(0, 100);
         logActivity(null, 'restart_failed', `${conn.name}: ${problem}`);
-        broadcastAdmins({ type: 'alert', kind: 'restartFailed', pcName: conn.name, username: null, at: Date.now() });
+        alertStaff('restartFailed', conn.name, null);
         break;
       }
     }
@@ -269,17 +278,49 @@ export function handleClientSocket(socket: WebSocket, ip: string): void {
   socket.on('error', () => socket.close());
 }
 
-function handleRegister(conn: PcConn, username: string, pin: string): void {
+function handleRegister(conn: PcConn, msg: Record<string, unknown>): void {
+  const username = String(msg.username ?? '');
   const fail = (message: string) => send(conn.socket, { type: 'registerError', message });
   if (!getSettings().allowRegistration) return fail('Sign-up is closed. Ask the staff to make your account.');
   const now = Date.now();
   const recent = (registrations.get(conn.name) ?? []).filter((t) => now - t < REGISTRATION_WINDOW_MS);
   if (recent.length >= REGISTRATIONS_PER_PC) return fail('Too many new accounts from this PC. Ask the staff.');
-  const result = registerCustomer(username, pin);
+  // A PC still on a version before 1.4 does not ask for these.
+  const details = msg.fullName === undefined ? null : checkDetails(msg.fullName, msg.birthDate);
+  if (typeof details === 'string') return fail(details);
+  const result = registerCustomer(username, String(msg.pin ?? ''), details);
   if (!result.ok) return fail(result.error);
   recent.push(now);
   registrations.set(conn.name, recent);
   send(conn.socket, { type: 'registerOk', username });
+}
+
+/** The new PIN only starts working when staff approve it, after they have seen who is asking. */
+function handleForgotPin(conn: PcConn, msg: Record<string, unknown>): void {
+  const fail = (message: string) => send(conn.socket, { type: 'forgotPinError', message });
+  const username = String(msg.username ?? '').trim();
+  const pin = String(msg.pin ?? '');
+  if (!PIN_RE.test(pin)) return fail('PIN: 4 to 6 digits');
+  const details = checkDetails(msg.fullName, msg.birthDate);
+  if (typeof details === 'string') return fail(details);
+  const now = Date.now();
+  const keys = [`pc ${conn.name}`, `account ${username.toLowerCase()}`];
+  const misses = (key: string) => (pinRequestMisses.get(key) ?? []).filter((t) => now - t < PIN_REQUEST_WINDOW_MS);
+  if (keys.some((key) => misses(key).length >= PIN_REQUEST_TRIES)) return fail('Too many tries. Please go to the counter.');
+  const customer = getCustomerByName(username);
+  if (!customer || customer.banned || !detailsMatch(customer, details)) {
+    for (const key of keys) pinRequestMisses.set(key, [...misses(key), now]);
+    logActivity(null, 'pin_request_failed', `${username.slice(0, 20)} on ${conn.name}`);
+    // The same answer whether the account exists or not.
+    return fail('These details do not match our records. Please go to the counter.');
+  }
+  db.prepare(
+    `INSERT INTO pin_requests (customer_id, pc_name, pin_hash, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(customer_id) DO UPDATE SET pc_name = excluded.pc_name, pin_hash = excluded.pin_hash, created_at = excluded.created_at`,
+  ).run(customer.id, conn.name, hashSecret(pin), now);
+  send(conn.socket, { type: 'forgotPinOk' });
+  alertStaff('pinRequest', conn.name, customer.username);
+  broadcastSnapshot();
 }
 
 function handleLogin(conn: PcConn, username: string, pin: string): void {
@@ -333,7 +374,7 @@ function handleCallStaff(conn: PcConn): void {
   if (now - conn.lastCallStaff < CALL_STAFF_COOLDOWN_MS) return;
   conn.lastCallStaff = now;
   const session = active.get(conn.name);
-  broadcastAdmins({ type: 'alert', kind: 'callStaff', pcName: conn.name, username: session?.username ?? null, at: now });
+  alertStaff('callStaff', conn.name, session?.username ?? null);
   send(conn.socket, { type: 'message', text: 'Staff has been called. Please wait.' });
 }
 
@@ -408,6 +449,12 @@ export function snapshot(): PcSnapshot[] {
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
+function waitingRequests(): number {
+  db.prepare(`DELETE FROM pin_requests WHERE created_at < ?`).run(Date.now() - PIN_REQUEST_KEEP_MS);
+  const pins = db.prepare(`SELECT COUNT(*) AS n FROM pin_requests`).get() as { n: number };
+  return pins.n + waitingPrints();
+}
+
 export function broadcastAdmins(message: Record<string, unknown>): void {
   for (const socket of adminSockets.keys()) send(socket, message);
 }
@@ -415,12 +462,12 @@ export function broadcastAdmins(message: Record<string, unknown>): void {
 export function broadcastSnapshot(): void {
   lastBroadcast = Date.now();
   if (adminSockets.size === 0) return;
-  broadcastAdmins({ type: 'pcs', pcs: snapshot(), interruption });
+  broadcastAdmins({ type: 'pcs', pcs: snapshot(), interruption, requests: waitingRequests() });
 }
 
 export function addAdminSocket(socket: WebSocket, staff: StaffUser): void {
   adminSockets.set(socket, staff);
-  send(socket, { type: 'pcs', pcs: snapshot(), interruption });
+  send(socket, { type: 'pcs', pcs: snapshot(), interruption, requests: waitingRequests() });
   socket.on('message', (raw, isBinary) => {
     if (isBinary) return;
     let msg: Record<string, unknown>;
@@ -545,6 +592,27 @@ export function onBalanceChanged(customerId: number): void {
 export function onCustomerBanned(customerId: number): void {
   const session = sessionForCustomer(customerId);
   if (session) endSession(session.pcName, 'banned', { message: 'This account was banned by the staff.' });
+}
+
+/** A sound and a banner on every open dashboard. */
+export function alertStaff(kind: 'callStaff' | 'restartFailed' | 'pinRequest' | 'print', pcName: string, username: string | null): void {
+  broadcastAdmins({ type: 'alert', kind, pcName, username, at: Date.now() });
+}
+
+export function sessionOn(pcName: string): { customerId: number; username: string } | null {
+  const session = active.get(pcName);
+  return session ? { customerId: session.customerId, username: session.username } : null;
+}
+
+/** Whether that PC is connected from this address. */
+export function isPcAt(pcName: string, ip: string): boolean {
+  return conns.get(pcName)?.ip === ip;
+}
+
+/** Shows a message on the PC where the customer is playing, if they are. */
+export function messageCustomer(customerId: number, text: string): void {
+  const session = sessionForCustomer(customerId);
+  if (session) messagePc(session.pcName, text);
 }
 
 export function messagePc(pcName: string, text: string): boolean {
@@ -706,6 +774,9 @@ function clientSettings(s: Settings) {
     allowRegistration: s.allowRegistration,
     webActivity: s.webActivity,
     liveView: s.liveView,
+    printing: s.printing,
+    printEmail: s.printEmail,
+    forgotPin: true,
   };
 }
 

@@ -289,6 +289,141 @@ test('cash count compares with sales since the last count, and names survive a r
   assert.equal(recent.find((t) => t.customer === 'payer').staff, 'cashier');
 });
 
+const requests = async () => (await call('/api/requests')).body;
+const signUp = async (p, more) => {
+  p.json({ type: 'register', username: 'nina', pin: '1234', fullName: 'Ma. Niña dela Cruz', birthDate: '2011-02-28', ...more });
+  const answer = await until(() => p.inbox.slice(p.mark).find((m) => m.type === 'registerOk' || m.type === 'registerError'));
+  return answer.message ?? 'ok';
+};
+const forgot = async (p, more) => {
+  p.json({ type: 'forgotPin', username: 'nina', pin: '8888', fullName: 'ma nina dela cruz', birthDate: '2011-02-28', ...more });
+  const answer = await until(() => p.inbox.slice(p.mark).find((m) => m.type.startsWith('forgotPin')));
+  return answer.message ?? 'ok';
+};
+
+test('sign-up asks for a full name and a real birth date, and only staff see them', async () => {
+  const p = await pc('R1');
+  assert.match(await signUp(p, { fullName: 'Nina' }), /first and last name/);
+  assert.match(await signUp(p, { fullName: '<b>Nina</b> Cruz' }), /first and last name/);
+  assert.match(await signUp(p, { birthDate: '2011-02-30' }), /Birth date/);
+  assert.match(await signUp(p, { birthDate: '2090-01-01' }), /year/);
+  assert.equal(await signUp(p), 'ok');
+  assert.ok(!JSON.stringify(p.inbox).includes('dela'));
+  const c = (await call('/api/customers?q=dela%20cruz')).body[0];
+  assert.deepEqual([c.username, c.fullName], ['nina', 'Ma. Niña dela Cruz']);
+  const detail = (await call(`/api/customers/${c.id}`)).body;
+  assert.equal(detail.birthDate, '2011-02-28');
+  assert.ok(detail.age >= 14 && detail.age < 100);
+  assert.equal((await call(`/api/customers/${c.id}/details`, 'POST', { fullName: 'Nina', birthDate: '2011-02-28' })).status, 400);
+  assert.equal((await call(`/api/customers/${c.id}/details`, 'POST', { fullName: 'Nina Cruz', birthDate: '2011-02-28' }, '')).status, 401);
+  p.close();
+});
+
+test('forgot PIN: details must match, the new PIN waits for staff, guessing is limited', async () => {
+  const c = await admin('approver');
+  const id = (await call('/api/customers?q=nina')).body[0].id;
+  await call(`/api/customers/${id}/topup`, 'POST', { minutes: 60, note: 'test' });
+  const p = await pc('R2');
+  const dashboard = await socket('/ws/admin', { cookie });
+  assert.match(await forgot(p, { birthDate: '2011-02-27' }), /do not match/);
+  assert.equal(await forgot(p, { username: 'nosuchuser' }), await forgot(p, { fullName: 'Someone Else' }));
+  assert.equal((await requests()).pins.length, 0);
+
+  assert.equal(await forgot(p), 'ok');
+  assert.equal((await until(() => dashboard.last('alert'))).kind, 'pinRequest');
+  const login = async (pin) => {
+    p.json({ type: 'login', username: 'nina', pin });
+    return (await until(() => p.inbox.slice(p.mark).find((m) => m.type.startsWith('login')))).type;
+  };
+  assert.equal(await login('8888'), 'loginError'); // not approved yet
+  const [asked] = (await requests()).pins;
+  assert.deepEqual([asked.username, asked.fullName, asked.pcName], ['nina', 'Ma. Niña dela Cruz', 'R2']);
+  assert.ok(!JSON.stringify(asked).includes('hash'));
+  assert.equal((await call(`/api/pin-requests/${asked.id}`, 'POST', { approve: true }, '')).status, 401);
+  assert.equal((await call(`/api/pin-requests/${asked.id}`, 'POST', { approve: true }, c)).status, 200);
+  assert.match((await until(() => p.last('message'))).text, /new PIN works/);
+  assert.equal(await login('1234'), 'loginError');
+  assert.equal(await login('8888'), 'loginOk');
+  p.json({ type: 'logout' });
+  await p.reply('lock');
+
+  // Refusing keeps the old PIN.
+  assert.equal(await forgot(p, { pin: '7777' }), 'ok');
+  assert.equal((await call(`/api/pin-requests/${(await requests()).pins[0].id}`, 'POST', { approve: false }, c)).status, 200);
+  assert.equal(await login('7777'), 'loginError');
+
+  for (let i = 0; i < 2; i++) await forgot(p, { birthDate: '2010-01-01' });
+  assert.match(await forgot(p), /Too many tries/); // even with the right details
+  const other = await pc('R3');
+  assert.match(await forgot(other, { birthDate: '2010-01-02' }), /do not match|Too many/);
+  const log = await activity();
+  assert.ok(log.some((e) => e.action === 'approve_pin' && e.staff === 'approver'));
+  assert.ok(!JSON.stringify(log).includes('8888') && !JSON.stringify(log).includes('2011-02-28'));
+  for (const s of [p, other, dashboard]) s.close();
+});
+
+test('printing: only from a PC in use, real files only, staff get it, customer is told', async () => {
+  const id = await customer('printer', 60);
+  const p = await pc('P1');
+  const dashboard = await socket('/ws/admin', { cookie });
+  const PDF = Buffer.from('%PDF-1.4 my school project');
+  const sendFile = async (name, data, headers = {}) => {
+    const r = await fetch(`${base}/api/pc/print`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', 'x-client-key': 'test-client-key', 'x-pc-name': 'P1', 'x-file-name': encodeURIComponent(name), 'x-copies': '2', 'x-color': '1', ...headers },
+      body: data,
+    });
+    return { status: r.status, body: await r.json() };
+  };
+  assert.match((await sendFile('a.pdf', PDF)).body.error, /Log in/);
+  p.json({ type: 'login', username: 'printer', pin: '1234' });
+  await p.reply('loginOk');
+  assert.equal((await sendFile('a.pdf', PDF, { 'x-client-key': 'wrong' })).status, 403);
+  assert.equal((await sendFile('a.pdf', PDF, { 'x-pc-name': 'P9' })).status, 403);
+  assert.match((await sendFile('virus.exe', Buffer.from('MZ'))).body.error, /PDF, Word/);
+  assert.match((await sendFile('page.html', Buffer.from('<script>'))).body.error, /PDF, Word/);
+  assert.match((await sendFile('fake.pdf', Buffer.from('<html>'))).body.error, /cannot be opened/);
+  assert.match((await sendFile('a.pdf', Buffer.alloc(0))).body.error, /empty/);
+  assert.match((await sendFile('a.pdf', PDF, { 'x-copies': '99' })).body.error, /Copies/);
+  assert.equal((await requests()).prints.length, 0);
+
+  const sent = await sendFile('..\\..\\Proyekto ñ "1".pdf', PDF, { 'x-note': encodeURIComponent('stapled po') });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.equal((await until(() => dashboard.last('alert'))).kind, 'print');
+  assert.ok(await until(() => dashboard.last('pcs').requests === 1));
+  const [job] = (await requests()).prints;
+  assert.deepEqual([job.username, job.pcName, job.fileName, job.copies, job.color, job.note, job.status], ['printer', 'P1', 'Proyekto ñ 1.pdf', 2, true, 'stapled po', 'waiting']);
+
+  assert.equal((await fetch(`${base}/api/prints/${job.id}/file`)).status, 401);
+  const file = await fetch(`${base}/api/prints/${job.id}/file`, { headers: { cookie } });
+  assert.deepEqual([file.headers.get('content-type'), file.headers.get('x-content-type-options')], ['application/pdf', 'nosniff']);
+  assert.match(file.headers.get('content-disposition'), /^inline/);
+  assert.equal(Buffer.from(await file.arrayBuffer()).toString(), PDF.toString());
+
+  assert.equal((await call(`/api/prints/${job.id}`, 'POST', { status: 'printed' })).status, 200);
+  assert.match((await until(() => p.last('message'))).text, /is printed/);
+  assert.equal((await requests()).prints[0].status, 'printed');
+  assert.equal((await call(`/api/prints/${job.id}`, 'POST', { status: 'waiting' })).status, 200); // paper jam
+
+  const word = await sendFile('letter.docx', Buffer.from([0x50, 0x4b, 3, 4, 1, 2]));
+  const attachment = await fetch(`${base}/api/prints/${word.body.id}/file`, { headers: { cookie } });
+  assert.match(attachment.headers.get('content-disposition'), /^attachment/);
+  await attachment.arrayBuffer();
+
+  const big = await sendFile('big.pdf', Buffer.concat([PDF, Buffer.alloc(51 * 1024 * 1024)]), { connection: 'close' }).catch(() => ({ status: 413 }));
+  assert.notEqual(big.status, 200);
+  await call('/api/settings', 'PUT', { printing: false });
+  assert.match((await sendFile('a.pdf', PDF)).body.error, /turned off/);
+  assert.equal((await call('/api/settings', 'PUT', { printing: true, printEmail: 'not an email' })).status, 400);
+  await call('/api/settings', 'PUT', { printing: true, printEmail: 'prints@example.com' });
+  assert.equal((await until(() => p.last('settings')?.printEmail && p.last('settings'))).printEmail, 'prints@example.com');
+  assert.ok(id);
+  p.json({ type: 'logout' });
+  await p.reply('lock');
+  p.close();
+  dashboard.close();
+});
+
 test('refuses to start with the example key or password', async () => {
   const start = (env) =>
     new Promise((resolve) => {
