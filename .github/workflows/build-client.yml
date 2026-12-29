@@ -60,15 +60,6 @@ jobs:
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - name: Test the client on Windows
         run: node client/tests/windows-e2e.mjs publish e2e
-      - name: TEMP show pictures in the log
-        if: always()
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem -Recurse -Path . -Include register.png, print.png, message.png, forgot-pin.png, notch-open.png, restart-failed.png, failed-*.png -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch 'node_modules' } | ForEach-Object {
-            $b = [Drawing.Image]::FromFile($_.FullName); $m = New-Object IO.MemoryStream; $b.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
-            $t = [Convert]::ToBase64String($m.ToArray()); for ($k = 0; $k -lt $t.Length; $k += 4000) { "PIC $($_.BaseName) " + $t.Substring($k, [Math]::Min(4000, $t.Length - $k)) }
-          }
       - name: Rehearse the real install (setup, client, watchdog, uninstall)
         shell: powershell
         run: |

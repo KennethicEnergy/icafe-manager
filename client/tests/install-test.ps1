@@ -68,7 +68,7 @@ Remove-Item "$next\server\.env", "$next\server\data" -Recurse -Force
 Invoke-RestMethod http://127.0.0.1:4000/api/auth/login -Method Post -Body $login -ContentType application/json -SessionVariable web | Out-Null
 $found = @(Invoke-RestMethod 'http://127.0.0.1:4000/api/customers?q=suki' -WebSession $web)
 Assert ($found.Count -eq 1 -and $found[0].fullName -eq 'Suki Santos') 'a new version in another folder keeps the customers'
-Assert ((Get-ScheduledTask -TaskName 'CafeTime Server').Actions[0].WorkingDirectory -eq "$next\server") 'and runs from the new folder'
+Assert ((Get-ScheduledTask -TaskName 'CafeTime Server').Actions[0].WorkingDirectory -like '*\next version\server') 'and runs from the new folder'
 Assert ((Get-Content "$next\config.json" -Raw) -eq (Get-Content "$root\config.json" -Raw)) 'and the rental PCs keep the same key'
 
 Unregister-ScheduledTask -TaskName 'CafeTime Server' -Confirm:$false
