@@ -105,8 +105,8 @@ public partial class LockWindow : Window
         {
             rank++;
             var row = new System.Windows.Controls.DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-            var left = new TextBlock { Text = $"{rank}.  {loader.Name}", FontSize = 14 };
-            var right = new TextBlock { Text = "₱" + loader.Pesos.ToString("N0"), FontSize = 14, FontWeight = FontWeights.SemiBold };
+            var left = new System.Windows.Controls.TextBlock { Text = $"{rank}.  {loader.Name}", FontSize = 14 };
+            var right = new System.Windows.Controls.TextBlock { Text = "₱" + loader.Pesos.ToString("N0"), FontSize = 14, FontWeight = FontWeights.SemiBold };
             right.SetResourceReference(ForegroundProperty, "TextSecondary");
             System.Windows.Controls.DockPanel.SetDock(right, System.Windows.Controls.Dock.Right);
             row.Children.Add(right);
