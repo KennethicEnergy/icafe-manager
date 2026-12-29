@@ -6,9 +6,10 @@ import type { WebSocket } from 'ws';
 import { config } from './config.js';
 import { db, getSettings, openSessions, transaction, type CustomerRow, type OpenSession, type Settings } from './db.js';
 import { hashSecret, verifySecret, safeEqual, PC_NAME_RE, PIN_RE } from './security.js';
-import { checkDetails, detailsMatch, registerCustomer } from './customers.js';
+import { checkDetails, registerCustomer } from './customers.js';
 import { waitingPrints } from './prints.js';
 import { menuForClient, placeOrder, waitingOrders } from './store.js';
+import { startOfMonth } from './reports.js';
 import type { StaffUser } from './auth.js';
 import { logActivity } from './activity.js';
 
@@ -299,24 +300,22 @@ function handleRegister(conn: PcConn, msg: Record<string, unknown>): void {
   send(conn.socket, { type: 'registerOk', username });
 }
 
-/** The new PIN only starts working when staff approve it, after they have seen who is asking. */
+/** The customer asks for a reset and picks a new PIN; the staff approve it after checking who is asking. */
 function handleForgotPin(conn: PcConn, msg: Record<string, unknown>): void {
   const fail = (message: string) => send(conn.socket, { type: 'forgotPinError', message });
   const username = String(msg.username ?? '').trim();
   const pin = String(msg.pin ?? '');
   if (!PIN_RE.test(pin)) return fail('PIN: 4 to 6 digits');
-  const details = checkDetails(msg.fullName, msg.birthDate);
-  if (typeof details === 'string') return fail(details);
   const now = Date.now();
   const keys = [`pc ${conn.name}`, `account ${username.toLowerCase()}`];
   const misses = (key: string) => (pinRequestMisses.get(key) ?? []).filter((t) => now - t < PIN_REQUEST_WINDOW_MS);
   if (keys.some((key) => misses(key).length >= PIN_REQUEST_TRIES)) return fail('Too many tries. Please go to the counter.');
   const customer = getCustomerByName(username);
-  if (!customer || customer.banned || !detailsMatch(customer, details)) {
+  if (!customer || customer.banned) {
     for (const key of keys) pinRequestMisses.set(key, [...misses(key), now]);
     logActivity(null, 'pin_request_failed', `${username.slice(0, 20)} on ${conn.name}`);
-    // The same answer whether the account exists or not.
-    return fail('These details do not match our records. Please go to the counter.');
+    // Same answer whether the account exists or not, so a username cannot be fished out.
+    return fail('We could not find that. Go to the counter and the staff will help you.');
   }
   db.prepare(
     `INSERT INTO pin_requests (customer_id, pc_name, pin_hash, created_at) VALUES (?, ?, ?, ?)
@@ -795,12 +794,36 @@ function clientSettings(s: Settings) {
     store: s.store,
     storeName: s.storeName,
     menu: s.store ? menuForClient() : [],
+    topLoaders: s.topSpenders ? topLoaders() : [],
   };
 }
 
 export function pushMenuChange(): void {
   onSettingsChanged();
 }
+/** The top payers this month, names masked so the board is fun but not nosy. */
+function topLoaders(): { name: string; pesos: number }[] {
+  const rows = db
+    .prepare(
+      `SELECT c.username AS name, SUM(t.pesos) AS pesos FROM topups t JOIN customers c ON c.id = t.customer_id
+       WHERE t.created_at >= ? AND t.pesos > 0 GROUP BY c.id ORDER BY pesos DESC, c.id LIMIT 5`,
+    )
+    .all(startOfMonth()) as { name: string; pesos: number }[];
+  return rows.map((r) => ({ name: maskName(r.name), pesos: Math.round(r.pesos) }));
+}
+
+function maskName(name: string): string {
+  if (name.length <= 2) return name[0] + '*';
+  if (name.length <= 4) return name[0] + '*'.repeat(name.length - 2) + name.slice(-1);
+  return name.slice(0, 2) + '*'.repeat(Math.min(4, name.length - 3)) + name.slice(-1);
+}
+
+/** Sends fresh settings (with the top-loaders board) to every PC. */
+export function pushClientSettings(): void {
+  const settings = clientSettings(getSettings());
+  for (const conn of conns.values()) send(conn.socket, { type: 'settings', ...settings });
+}
+
 export function onSettingsChanged(): void {
   const settings = getSettings();
   if (!settings.liveView) endWatches(null, 'Live view was turned off.');

@@ -207,16 +207,16 @@ try {
   admin.close();
 
   ui('invoke', 'ForgotButton');
+  // The reset form asks only for the username and the new PIN; staff check the name and birth date in person.
+  assert.equal(ui('exists', 'FullNameBox'), 'no');
   ui('set', 'UsernameBox', 'juan23');
-  ui('set', 'FullNameBox', 'juan DELA cruz');
-  ui('set', 'BirthDateBox', '01052010');
   ui('set', 'PinBox', '5678');
   ui('set', 'ConfirmPinBox', '5678');
   await wait(300);
   shot('forgot-pin');
   ui('invoke', 'SubmitButton');
   const [asked] = await until('new PIN request arrives', async () => { const { pins } = await call('/api/requests'); return pins.length && pins; });
-  assert.equal(asked.username, 'juan23');
+  assert.deepEqual([asked.username, asked.fullName, asked.birthDate], ['juan23', 'Juan dela Cruz', '2010-01-05']);
   await until('request sent message', () => ui('exists', 'MessageText').includes('Request sent'));
   await call(`/api/pin-requests/${asked.id}`, 'POST', { approve: true });
   await until('customer is told the PIN works', () => ui('exists', 'StaffMessageText').includes('new PIN works'));
@@ -228,6 +228,15 @@ try {
   await call('/api/pcs/PC01/end', 'POST');
   await until('locked after the new PIN', async () => (await pc()).session === null && ui('exists', 'StatusText') === 'no', 30);
   console.log('ok forgot PIN: asked on the PC, approved by staff, works');
+
+  // Top-loaders board on the lock screen (names masked).
+  assert.equal(ui('exists', 'TopLoadersTitle'), 'no'); // off by default
+  await call('/api/settings', 'PUT', { topSpenders: true });
+  await call(`/api/customers/${customer.id}/topup`, 'POST', { pesos: 250 });
+  await until('top-loaders board shows', () => ui('exists', 'TopLoadersTitle').startsWith('yes'));
+  shot('top-loaders');
+  await call('/api/settings', 'PUT', { topSpenders: false });
+  console.log('ok top-loaders board on the lock screen');
 
   await wait(1000);
   await call('/api/pcs/PC01/command', 'POST', { action: 'unlock' });

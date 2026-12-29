@@ -57,6 +57,7 @@ export interface Settings {
   liveView: boolean;
   freeMinutesPerDay: number;
   forgotPin: boolean;
+  topSpenders: boolean;
   printing: boolean;
   printEmail: string;
   store: boolean;

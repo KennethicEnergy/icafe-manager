@@ -61,6 +61,8 @@ export interface Settings {
   forgotPin: boolean;
   /** Customers can send files to print from the notch. */
   printing: boolean;
+  /** Show a board of the top loaders on the lock screen (names masked). */
+  topSpenders: boolean;
   /** Customers can order snacks from the notch. */
   store: boolean;
   /** What the order button and page are called, e.g. "Merienda". */
@@ -86,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   forgotPin: true,
   printing: true,
   printEmail: '',
+  topSpenders: false,
   store: false,
   storeName: 'Merienda',
 };

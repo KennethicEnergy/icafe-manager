@@ -296,7 +296,7 @@ const signUp = async (p, more) => {
   return answer.message ?? 'ok';
 };
 const forgot = async (p, more) => {
-  p.json({ type: 'forgotPin', username: 'nina', pin: '8888', fullName: 'ma nina dela cruz', birthDate: '2011-02-28', ...more });
+  p.json({ type: 'forgotPin', username: 'nina', pin: '8888', ...more });
   const answer = await until(() => p.inbox.slice(p.mark).find((m) => m.type.startsWith('forgotPin')));
   return answer.message ?? 'ok';
 };
@@ -319,30 +319,31 @@ test('sign-up asks for a full name and a real birth date, and only staff see the
   p.close();
 });
 
-test('forgot PIN: details must match, the new PIN waits for staff, guessing is limited', async () => {
+test('forgot PIN: customer asks, staff see the name and birth date and approve, guessing is limited', async () => {
   const c = await admin('approver');
   const id = (await call('/api/customers?q=nina')).body[0].id;
   await call(`/api/customers/${id}/topup`, 'POST', { minutes: 60, note: 'test' });
   const p = await pc('R2');
   const dashboard = await socket('/ws/admin', { cookie });
-  assert.match(await forgot(p, { birthDate: '2011-02-27' }), /do not match/);
-  assert.equal(await forgot(p, { username: 'nosuchuser' }), await forgot(p, { fullName: 'Someone Else' }));
-  assert.equal((await requests()).pins.length, 0);
-
+  // The customer only gives a username and the PIN they want; they do not type their name or birth date.
+  assert.match(await forgot(p, { pin: '12' }), /4 to 6 digits/);
   assert.equal(await forgot(p), 'ok');
   assert.equal((await until(() => dashboard.last('alert'))).kind, 'pinRequest');
+
   const login = async (pin) => {
     p.json({ type: 'login', username: 'nina', pin });
     return (await until(() => p.inbox.slice(p.mark).find((m) => m.type.startsWith('login')))).type;
   };
   assert.equal(await login('8888'), 'loginError'); // not approved yet
+  // Staff see who to check against, not the PIN.
   const [asked] = (await requests()).pins;
-  assert.deepEqual([asked.username, asked.fullName, asked.pcName], ['nina', 'Ma. Niña dela Cruz', 'R2']);
-  assert.ok(!JSON.stringify(asked).includes('hash'));
+  assert.deepEqual([asked.username, asked.fullName, asked.birthDate, asked.pcName], ['nina', 'Ma. Niña dela Cruz', '2011-02-28', 'R2']);
+  assert.equal(asked.age, (await call(`/api/customers/${id}`)).body.age);
+  assert.ok(!JSON.stringify(asked).includes('8888') && !JSON.stringify(asked).includes('hash'));
   assert.equal((await call(`/api/pin-requests/${asked.id}`, 'POST', { approve: true }, '')).status, 401);
   assert.equal((await call(`/api/pin-requests/${asked.id}`, 'POST', { approve: true }, c)).status, 200);
   assert.match((await until(() => p.last('message'))).text, /new PIN works/);
-  assert.equal(await login('1234'), 'loginError');
+  assert.equal(await login('1234'), 'loginError'); // old PIN gone
   assert.equal(await login('8888'), 'loginOk');
   p.json({ type: 'logout' });
   await p.reply('lock');
@@ -352,14 +353,16 @@ test('forgot PIN: details must match, the new PIN waits for staff, guessing is l
   assert.equal((await call(`/api/pin-requests/${(await requests()).pins[0].id}`, 'POST', { approve: false }, c)).status, 200);
   assert.equal(await login('7777'), 'loginError');
 
-  for (let i = 0; i < 2; i++) await forgot(p, { birthDate: '2010-01-01' });
-  assert.match(await forgot(p), /Too many tries/); // even with the right details
-  const other = await pc('R3');
-  assert.match(await forgot(other, { birthDate: '2010-01-02' }), /do not match|Too many/);
+  // A made-up username gets the same answer and makes no request.
+  assert.match(await forgot(p, { username: 'nosuchuser' }), /could not find/i);
+  assert.equal((await requests()).pins.length, 0);
+
+  for (let i = 0; i < 5; i++) await forgot(p, { username: 'nope' });
+  assert.match(await forgot(p), /Too many tries/); // the PC is now rate-limited
   const log = await activity();
   assert.ok(log.some((e) => e.action === 'approve_pin' && e.staff === 'approver'));
   assert.ok(!JSON.stringify(log).includes('8888') && !JSON.stringify(log).includes('2011-02-28'));
-  for (const s of [p, other, dashboard]) s.close();
+  for (const sock of [p, dashboard]) sock.close();
 });
 
 test('printing: only from a PC in use, real files only, staff get it, customer is told', async () => {
@@ -481,6 +484,37 @@ test('merienda: staff keep a stock list, orders use shop prices, only when turne
   await p.reply('lock');
   p.close();
   dashboard.close();
+});
+
+test('top loaders: masked names, only when turned on, refreshed after a payment', async () => {
+  const mask = (n) => (n.length <= 2 ? n[0] + '*' : n.length <= 4 ? n[0] + '*'.repeat(n.length - 2) + n.slice(-1) : n.slice(0, 2) + '*'.repeat(Math.min(4, n.length - 3)) + n.slice(-1));
+  const p = await pc('L1');
+  assert.deepEqual(p.last('welcome').topLoaders, []); // off by default
+  // Unique names and big amounts so these five top the board whatever else the test run loaded.
+  const names = ['topmarko', 'tj9', 'topana', 'topbea', 'topcj'];
+  const spend = [9000, 8000, 7000, 6000, 5000];
+  const ids = {};
+  for (let i = 0; i < names.length; i++) {
+    ids[names[i]] = await customer(names[i]);
+    await call(`/api/customers/${ids[names[i]]}/topup`, 'POST', { pesos: spend[i] });
+  }
+  await call('/api/settings', 'PUT', { topSpenders: true });
+  const board = (await until(() => { const sx = p.last('settings'); return sx?.topLoaders?.length ? sx : null; })).topLoaders;
+  assert.deepEqual(board.map((r) => r.name), names.map(mask)); // masked and in spend order
+  assert.deepEqual(board.map((r) => r.pesos), spend);
+  assert.deepEqual([mask('tj9'), mask('topana')], ['t*9', 'to***a']); // short and long names both masked
+  assert.ok(!board.some((r) => names.includes(r.name))); // never a real username
+
+  p.mark = p.inbox.length;
+  await call(`/api/customers/${ids.topcj}/topup`, 'POST', { pesos: 9000 }); // now tops 18000
+  assert.equal((await p.reply('settings')).topLoaders[0].name, mask('topcj'));
+  // A free top-up (minutes, no pesos) is not a spend and does not push the board.
+  p.mark = p.inbox.length;
+  await call(`/api/customers/${ids.tj9}/topup`, 'POST', { minutes: 10, note: 'free' });
+  await wait(200);
+  assert.equal(p.inbox.slice(p.mark).filter((m) => m.type === 'settings').length, 0);
+  await call('/api/settings', 'PUT', { topSpenders: false });
+  p.close();
 });
 
 test('refuses to start with the example key or password', async () => {
