@@ -230,10 +230,10 @@ try {
   console.log('ok forgot PIN: asked on the PC, approved by staff, works');
 
   // Top-loaders board on the lock screen (names masked).
-  assert.equal(ui('exists', 'TopLoadersPanel'), 'no'); // off by default
+  assert.equal(ui('exists', 'TopLoadersTitle'), 'no'); // off by default
   await call('/api/settings', 'PUT', { topSpenders: true });
   await call(`/api/customers/${customer.id}/topup`, 'POST', { pesos: 250 });
-  await until('top-loaders board shows', () => ui('exists', 'TopLoadersPanel').startsWith('yes'));
+  await until('top-loaders board shows', () => ui('exists', 'TopLoadersTitle').startsWith('yes'));
   shot('top-loaders');
   await call('/api/settings', 'PUT', { topSpenders: false });
   console.log('ok top-loaders board on the lock screen');
